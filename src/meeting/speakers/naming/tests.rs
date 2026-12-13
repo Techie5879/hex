@@ -6,6 +6,8 @@ use crate::meeting::speakers::SpeakerName;
 use crate::meeting::speakers::calibrate::Timing;
 use crate::meeting::speakers::evidence::{Participant, ParticipantKey};
 
+mod teams;
+
 /// How often the reader looks.
 const POLL: u64 = 500;
 

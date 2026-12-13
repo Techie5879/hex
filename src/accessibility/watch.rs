@@ -36,6 +36,7 @@ pub(crate) struct AppWindows {
     bundle_id: String,
     budgets: Budgets,
     tile_predicate: Option<fn(&Node) -> bool>,
+    enhanced_interface: bool,
     app: Option<App>,
     cache: Option<TileCache>,
 }
@@ -47,6 +48,8 @@ struct App {
     attributes: live::Attributes,
     /// Whether the app has yet to take the request for its web tree.
     web_tree_owed: bool,
+    /// Whether this app still needs a one-shot `AXEnhancedUserInterface` ask.
+    enhanced_owed: bool,
 }
 
 struct TileCache {
@@ -63,9 +66,17 @@ impl AppWindows {
             bundle_id: bundle_id.to_owned(),
             budgets,
             tile_predicate: None,
+            enhanced_interface: false,
             app: None,
             cache: None,
         }
+    }
+
+    /// Opts into a one-shot `AXEnhancedUserInterface` request per process for
+    /// call apps (such as Teams) that ignore `AXManualAccessibility` alone.
+    pub(crate) fn requesting_enhanced_interface(mut self, enabled: bool) -> Self {
+        self.enhanced_interface = enabled;
+        self
     }
 
     /// Caches top-level tile handles matching `predicate` from single-call
@@ -96,6 +107,10 @@ impl AppWindows {
         };
         if app.web_tree_owed {
             app.web_tree_owed = !live::request_web_accessibility(&app.element);
+        }
+        if app.enhanced_owed {
+            live::request_enhanced_interface(&app.element);
+            app.enhanced_owed = false;
         }
 
         if let (Some(is_tile), Some(cache)) = (self.tile_predicate, self.cache.as_ref())
@@ -170,6 +185,7 @@ impl AppWindows {
             element: foreign_application(pid)?,
             attributes: live::Attributes::new()?,
             web_tree_owed: true,
+            enhanced_owed: self.enhanced_interface,
         })
     }
 }

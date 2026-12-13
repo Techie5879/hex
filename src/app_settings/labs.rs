@@ -349,6 +349,10 @@ pub struct LabsSettings {
     /// Slack, and names remote speakers (Windows; Labs › Google Meet
     /// speaker names).
     pub meet_app_speaker_names: bool,
+    /// While a meeting records a call in the Microsoft Teams app, Hex reads
+    /// who the app's window shows speaking, as Speaker names does for Slack,
+    /// and names remote speakers (macOS; Labs › Teams speaker names).
+    pub teams_speaker_names: bool,
     /// The local API names the meeting being recorded in `hex status` and
     /// streams its start, stop, transcribing, discard, and failure on
     /// `GET /meetings/events?events=lifecycle` (every OS; Labs › Meeting
@@ -778,6 +782,7 @@ impl Default for LabsSettings {
             meeting_microphone_mute: false,
             hide_meeting_menu_bar_timer: false,
             meet_app_speaker_names: false,
+            teams_speaker_names: false,
             meeting_lifecycle_events: false,
             meeting_tags: false,
             meeting_retranscribe: false,

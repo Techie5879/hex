@@ -648,6 +648,10 @@ fn rows(ui: &Ui) -> Vec<Row> {
         if caps.os == super::platform::Os::Windows && caps.meeting_speaker_names {
             rows.push(row(Feature::MeetAppSpeakerNames, None));
         }
+        // Teams exposes its gallery and compact view through macOS Accessibility.
+        if caps.os == super::platform::Os::Macos && caps.meeting_speaker_names {
+            rows.push(row(Feature::TeamsSpeakerNames, None));
+        }
         // Every OS's recorder reports through the same local API.
         rows.push(row(Feature::MeetingLifecycleEvents, None));
         rows.push(row(Feature::MeetingTags, None));

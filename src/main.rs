@@ -10,12 +10,13 @@ const VERSION: &str = env!("HEX_BUILD_VERSION");
 mod accessibility;
 /// Windows reads another app's windows through UI Automation into the same
 /// plain snapshot macOS's Accessibility client fills (Labs › Speaker names).
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", all(test, not(target_os = "macos"))))]
 mod accessibility {
     // The snapshot and its walk are every OS's; Windows fills the snapshot
     // from UI Automation's cache instead of walking it, and has no probe.
-    #[allow(dead_code)]
+    #[cfg_attr(target_os = "windows", allow(dead_code))]
     pub(crate) mod tree;
+    #[cfg(target_os = "windows")]
     pub(crate) mod uia;
 }
 /// The Annotate pane's Agents section: the hex-annotate skill in coding

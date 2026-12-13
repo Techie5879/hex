@@ -3,12 +3,11 @@
 //! A call is known the way meeting detection knows it: a desktop app by its
 //! canonical bundle id, a call on a web page by the page's host. Reading
 //! another app is one line in [`ADAPTERS`]. Each app's adapter is written
-//! against a live read of that app's own windows: Slack's desktop app, and
-//! on Windows the installed Google Meet app (Labs › Google Meet speaker
-//! names).
+//! against a live read of that app's own windows: Slack, Microsoft Teams
+//! on macOS, and the installed Google Meet app on Windows.
 
 use super::adapter::CallAppAdapter;
-use super::{meet, slack};
+use super::{meet, slack, teams};
 
 /// A call app, by the key meeting detection gives its calls.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -25,6 +24,7 @@ pub enum CallApp<'a> {
 const ADAPTERS: &[(CallApp<'static>, &dyn CallAppAdapter)] = &[
     (CallApp::Bundle(slack::BUNDLE_ID), &slack::ADAPTER),
     (CallApp::Site(meet::SITE), &meet::ADAPTER),
+    (CallApp::Bundle(teams::BUNDLE_ID), &teams::ADAPTER),
 ];
 
 /// The adapter that reads `app`, when Hex can read it at all.
@@ -41,13 +41,16 @@ const CHROMIUM_BROWSERS: &[&str] = &[
 ];
 
 /// The call app Hex reads while the app with canonical id `bundle_id` holds
-/// the microphone, and its adapter: the app itself when Hex can read it, or
-/// else, for a Chromium browser while `meet_app` is on, the Google Meet app it may
-/// have installed. Nothing when neither can be read.
+/// the microphone. Teams and the installed Google Meet app each require
+/// their own lab in addition to the reader's Speaker names setting.
 pub fn call_app_in(
     bundle_id: &'static str,
     meet_app: bool,
+    teams: bool,
 ) -> Option<(CallApp<'static>, &'static dyn CallAppAdapter)> {
+    if bundle_id == teams::BUNDLE_ID && !teams {
+        return None;
+    }
     let own = CallApp::Bundle(bundle_id);
     if let Some(adapter) = adapter_for(own) {
         return Some((own, adapter));
@@ -65,6 +68,8 @@ pub fn call_app_in(
 pub fn tile_predicate(app: CallApp<'_>) -> Option<fn(&crate::accessibility::tree::Node) -> bool> {
     match app {
         CallApp::Bundle(slack::BUNDLE_ID) => Some(slack::is_tile_node),
+        // Teams needs the hangup control and compact window title on each
+        // look. Cached gallery tiles alone lose both when the view changes.
         _ => None,
     }
 }
@@ -156,12 +161,12 @@ mod tests {
     fn a_browser_is_read_as_the_meet_app_only_while_its_lab_is_on() {
         let slack = CallApp::Bundle(slack::BUNDLE_ID);
         for meet_app in [false, true] {
-            let (app, _) = call_app_in(slack::BUNDLE_ID, meet_app).unwrap();
+            let (app, _) = call_app_in(slack::BUNDLE_ID, meet_app, false).unwrap();
             assert_eq!(app, slack, "{meet_app}");
         }
         for &browser in CHROMIUM_BROWSERS {
-            assert!(call_app_in(browser, false).is_none(), "{browser}");
-            let (app, _) = call_app_in(browser, true).unwrap();
+            assert!(call_app_in(browser, false, true).is_none(), "{browser}");
+            let (app, _) = call_app_in(browser, true, false).unwrap();
             assert_eq!(app, CallApp::Site(meet::SITE), "{browser}");
         }
         for other in [
@@ -171,8 +176,18 @@ mod tests {
             "invalid.hex.no-such-call-app",
             "",
         ] {
-            assert!(call_app_in(other, true).is_none(), "{other}");
+            assert!(call_app_in(other, true, true).is_none(), "{other}");
         }
+    }
+
+    #[test]
+    fn only_the_teams_lab_enables_the_teams_desktop_reader() {
+        for meet_app in [false, true] {
+            assert!(call_app_in(teams::BUNDLE_ID, meet_app, false).is_none());
+            let (app, _) = call_app_in(teams::BUNDLE_ID, meet_app, true).unwrap();
+            assert_eq!(app, CallApp::Bundle("com.microsoft.teams2"));
+        }
+        assert!(adapter_for(CallApp::Site(teams::BUNDLE_ID)).is_none());
     }
 
     #[test]

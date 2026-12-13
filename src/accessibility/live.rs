@@ -23,8 +23,8 @@ const MAX_STRING_UNITS: usize = 512;
 /// A value longer than this many characters is not asked for at all, so a
 /// document or a terminal's scrollback never crosses into Hex.
 const MAX_VALUE_CHARS: i64 = 4 * 1024;
-/// The most DOM classes kept for one element.
-const MAX_CLASSES: isize = 64;
+/// Teams can put its speaking marker after 164 generated Fluent UI classes.
+const MAX_CLASSES: isize = 512;
 
 /// `kCFNumberFloat64Type`.
 const CF_NUMBER_FLOAT64_TYPE: isize = 6;
@@ -320,6 +320,18 @@ pub(super) fn request_web_accessibility(application: &CfObject) -> bool {
     unsafe { AXUIElementSetAttributeValue(application.0, attribute.0, kCFBooleanTrue) == 0 }
 }
 
+/// Sets `AXEnhancedUserInterface` once for Chromium/WebView2 apps such as
+/// Microsoft Teams whose builds ignore `AXManualAccessibility` alone. Some
+/// builds return an error code even when the request takes effect.
+pub(super) fn request_enhanced_interface(application: &CfObject) {
+    let Some(attribute) = cf_string_literal(c"AXEnhancedUserInterface").map(CfObject) else {
+        return;
+    };
+    // SAFETY: a live application element, a CFString name, and the shared
+    // kCFBooleanTrue constant.
+    let _ = unsafe { AXUIElementSetAttributeValue(application.0, attribute.0, kCFBooleanTrue) };
+}
+
 /// Whether `value` is a Core Foundation object of type `kind`. An attribute
 /// the element lacks comes back as an error value, which is none of the
 /// types asked about here.
@@ -481,8 +493,18 @@ mod tests {
         );
         assert!(classes(tile.0).is_empty());
         assert!(classes(ptr::null()).is_empty());
-        let many: Vec<&CfObject> = std::iter::repeat_n(&tile, 100).collect();
+        let many = vec![&tile; MAX_CLASSES as usize + 1];
         assert_eq!(classes(array(&many).0).len(), MAX_CLASSES as usize);
+    }
+
+    #[test]
+    fn a_teams_speaking_marker_survives_a_long_class_list() {
+        let generated = string("fixture-class");
+        let speaking = string("vdi-frame-occlusion");
+        let mut list = vec![&generated; 164];
+        list.push(&speaking);
+        let read = classes(array(&list).0);
+        assert_eq!(read.last().map(String::as_str), Some("vdi-frame-occlusion"));
     }
 
     #[test]

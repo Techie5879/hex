@@ -1086,6 +1086,17 @@
       "title": "Google Meet speaker names"
     },
     {
+      "added": "2026-12-13",
+      "group": "meetings",
+      "groupTitle": "Meetings",
+      "id": "teams-speaker-names",
+      "oses": [
+        "macos"
+      ],
+      "summary": "With Speaker names on, read who's speaking in the Teams app to label transcripts. Requires Teams in English.",
+      "title": "Microsoft Teams speaker names"
+    },
+    {
       "added": "2026-12-03",
       "group": "dictation",
       "groupTitle": "Dictation",

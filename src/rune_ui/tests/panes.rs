@@ -3976,16 +3976,21 @@ fn labs_groups_follow_each_os() {
         (
             "windows-labs",
             &["terminal-paste"],
-            &["mouse-shortcuts", "microphone-key"],
+            &["mouse-shortcuts", "microphone-key", "teams-speaker-names"],
         ),
         (
             "linux-labs",
             &["section-key"],
-            &["terminal-paste", "microphone-key"],
+            &["terminal-paste", "microphone-key", "teams-speaker-names"],
         ),
         (
             "mac-labs",
-            &["section-key", "mouse-shortcuts", "microphone-key"],
+            &[
+                "section-key",
+                "mouse-shortcuts",
+                "microphone-key",
+                "teams-speaker-names",
+            ],
             &["terminal-paste"],
         ),
     ];
