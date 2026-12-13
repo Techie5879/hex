@@ -320,6 +320,18 @@ pub(super) fn request_web_accessibility(application: &CfObject) -> bool {
     unsafe { AXUIElementSetAttributeValue(application.0, attribute.0, kCFBooleanTrue) == 0 }
 }
 
+/// Sets `AXEnhancedUserInterface` once for Chromium/WebView2 apps such as
+/// Microsoft Teams whose builds ignore `AXManualAccessibility` alone. Some
+/// builds return an error code even when the request takes effect.
+pub(super) fn request_enhanced_interface(application: &CfObject) {
+    let Some(attribute) = cf_string_literal(c"AXEnhancedUserInterface").map(CfObject) else {
+        return;
+    };
+    // SAFETY: a live application element, a CFString name, and the shared
+    // kCFBooleanTrue constant.
+    let _ = unsafe { AXUIElementSetAttributeValue(application.0, attribute.0, kCFBooleanTrue) };
+}
+
 /// Whether `value` is a Core Foundation object of type `kind`. An attribute
 /// the element lacks comes back as an error value, which is none of the
 /// types asked about here.

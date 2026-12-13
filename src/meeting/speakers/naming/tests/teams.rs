@@ -52,7 +52,11 @@ fn compact(meeting: &str, speaker: &str) -> Node {
     }
 }
 
-fn replay(end_ms: u64, snapshot: impl Fn(u64) -> Snapshot) -> Vec<Evidence> {
+fn replay_with_min_people(
+    end_ms: u64,
+    min_people: u32,
+    snapshot: impl Fn(u64) -> Snapshot,
+) -> Vec<Evidence> {
     let (_, adapter) = call_app_in("com.microsoft.teams2", false, true).unwrap();
     let mut state = PollState::continuing(&[]);
     let mut evidence = Vec::new();
@@ -60,9 +64,13 @@ fn replay(end_ms: u64, snapshot: impl Fn(u64) -> Snapshot) -> Vec<Evidence> {
         let observation = Observation::of(&snapshot(at), adapter);
         evidence.extend(state.observe(at, observation).evidence);
     }
-    assert_eq!(state.tally().people, 3);
+    assert!(state.tally().people >= min_people);
     assert_eq!(state.tally().unknown_holder, 0);
     evidence
+}
+
+fn replay(end_ms: u64, snapshot: impl Fn(u64) -> Snapshot) -> Vec<Evidence> {
+    replay_with_min_people(end_ms, 3, snapshot)
 }
 
 #[test]
@@ -180,4 +188,66 @@ fn a_brief_false_mark_does_not_switch_the_floor_or_override_the_voice() {
             "Alice", "Bob", "Alice", "Bob", "Alice", "Bob", "Alice", "Bob", "Alice", "Bob"
         ]
     );
+}
+
+#[test]
+fn compact_only_call_never_assigns_unshown_speakers_to_the_only_named_person() {
+    let evidence = replay_with_min_people(11_000, 2, |at| Snapshot {
+        windows: vec![if (1_500..=5_000).contains(&at) {
+            compact("Sync", "Alice")
+        } else {
+            Node {
+                role: Some("AXWindow".into()),
+                title: Some("Meeting compact view | Sync".into()),
+                children: vec![Node {
+                    role: Some("AXGroup".into()),
+                    description: Some("Nobody is speaking".into()),
+                    ..Node::default()
+                }],
+                ..Node::default()
+            }
+        }],
+        ..Snapshot::default()
+    });
+    let (named, summary) = derive(&two_turns_heard(), &evidence);
+    assert_eq!(labels(&named), ["Alice", "You", "Them"]);
+    assert_eq!(summary.only_remote_participant, 0);
+}
+
+#[test]
+fn unparseable_second_gallery_tile_never_triggers_only_remote_shortcut() {
+    let evidence = replay_with_min_people(11_000, 2, |at| {
+        let mut alice = Node {
+            role: Some("AXMenuItem".into()),
+            description: Some("Alice, unmuted, Context menu is available".into()),
+            ..Node::default()
+        };
+        if (1_500..=5_000).contains(&at) {
+            alice.dom_classes.push("vdi-frame-occlusion".into());
+        }
+        let unparseable = Node {
+            role: Some("AXMenuItem".into()),
+            description: Some("de Silva, Ana, unmuted, Context menu is available".into()),
+            ..Node::default()
+        };
+        Snapshot {
+            windows: vec![Node {
+                role: Some("AXWindow".into()),
+                title: Some("Sync".into()),
+                children: vec![
+                    Node {
+                        dom_id: Some("hangup-button".into()),
+                        ..Node::default()
+                    },
+                    alice,
+                    unparseable,
+                ],
+                ..Node::default()
+            }],
+            ..Snapshot::default()
+        }
+    });
+    let (named, summary) = derive(&two_turns_heard(), &evidence);
+    assert_eq!(labels(&named), ["Alice", "You", "Them"]);
+    assert_eq!(summary.only_remote_participant, 0);
 }

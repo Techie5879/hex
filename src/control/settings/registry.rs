@@ -911,7 +911,7 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.teams_speaker_names",
         Kind::Bool,
-        "With meetings.speaker_names on, use Accessibility to read who is speaking in the Microsoft Teams app during a recording and name remote speakers in the transcript (macOS)",
+        "Labs: with meetings.speaker_names on, use Accessibility to read who is speaking in the Microsoft Teams app during a recording and name remote speakers in the transcript (macOS)",
     ),
     key(
         "labs.hide_meeting_menu_bar_timer",

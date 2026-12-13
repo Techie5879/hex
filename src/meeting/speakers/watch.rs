@@ -271,7 +271,11 @@ mod live {
                     };
                     (
                         pace_ms,
-                        AppWindows::of_web_app(bundle_id, LOOK).caching_tiles(tiles),
+                        AppWindows::of_web_app(bundle_id, LOOK)
+                            .caching_tiles(tiles)
+                            .requesting_enhanced_interface(
+                                app == CallApp::Bundle(teams::BUNDLE_ID),
+                            ),
                     )
                 };
                 #[cfg(target_os = "windows")]

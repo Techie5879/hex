@@ -344,9 +344,14 @@ pub struct LabsSettings {
     /// meeting records; the recording icon and the timer inside the menu stay
     /// (macOS; Labs › Hide meeting timer in menu bar).
     pub hide_meeting_menu_bar_timer: bool,
-    /// Extend Speaker names to the installed Google Meet app (Windows).
+    /// While a meeting records a call in the installed Google Meet app, Hex
+    /// reads who the app's window shows speaking, as Speaker names does for
+    /// Slack, and names remote speakers (Windows; Labs › Google Meet
+    /// speaker names).
     pub meet_app_speaker_names: bool,
-    /// Extend Speaker names to the Microsoft Teams app (macOS).
+    /// While a meeting records a call in the Microsoft Teams app, Hex reads
+    /// who the app's window shows speaking, as Speaker names does for Slack,
+    /// and names remote speakers (macOS; Labs › Teams speaker names).
     pub teams_speaker_names: bool,
     /// The local API names the meeting being recorded in `hex status` and
     /// streams its start, stop, transcribing, discard, and failure on

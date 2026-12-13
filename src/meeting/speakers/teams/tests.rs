@@ -229,10 +229,15 @@ fn only_meeting_windows_and_visible_tiles_count() {
 fn compact_view_uses_the_same_remote_and_local_ids_as_the_gallery() {
     let remote = compact("Sync", "Ana (Guest) is speaking");
     let local = compact("Sync", "You are speaking");
+    let others = ObservedParticipant {
+        id: id(OTHERS_ID),
+        name: None,
+        is_local: false,
+    };
     assert_eq!(
         read(vec![remote.clone()]),
         Observation::Active {
-            roster: vec![participant("Ana", false)],
+            roster: vec![others.clone(), participant("Ana", false)],
             floor: Some(id("Ana")),
             local_speaking: false,
         }
@@ -240,7 +245,7 @@ fn compact_view_uses_the_same_remote_and_local_ids_as_the_gallery() {
     assert_eq!(
         read(vec![local.clone()]),
         Observation::Active {
-            roster: vec![participant("", true)],
+            roster: vec![others, participant("", true)],
             floor: Some(id(OWN_ID)),
             local_speaking: true,
         }
@@ -275,7 +280,11 @@ fn compact_silence_and_conflicting_or_missing_names_leave_the_floor_open() {
     assert_eq!(
         read(vec![compact("Sync", "Nobody is speaking")]),
         Observation::Active {
-            roster: vec![],
+            roster: vec![ObservedParticipant {
+                id: id(OTHERS_ID),
+                name: None,
+                is_local: false,
+            }],
             floor: None,
             local_speaking: false,
         }
@@ -289,6 +298,62 @@ fn compact_silence_and_conflicting_or_missing_names_leave_the_floor_open() {
             None
         );
     }
+}
+
+#[test]
+fn a_muted_gallery_tile_blocks_a_stale_compact_speaking_label() {
+    let call = gallery(vec![tile("Ana", false), tile("Ben, muted", false)]);
+    assert_eq!(floor(vec![call, compact("Sync", "Ben is speaking")]), None);
+}
+
+#[test]
+fn non_ascii_spaces_and_invisible_marks_keep_self_tiles_local() {
+    for raw in [
+        "Myself video,\u{a0}Carol, unmuted, Has context menu",
+        "\u{200e}Myself video, Carol, unmuted, Has context menu",
+    ] {
+        assert_eq!(
+            read(vec![gallery(vec![item(raw, true)])]),
+            Observation::Active {
+                roster: vec![participant("Carol", true)],
+                floor: Some(id(OWN_ID)),
+                local_speaking: true,
+            }
+        );
+    }
+}
+
+#[test]
+fn unparseable_gallery_tile_adds_nameless_placeholder_but_shared_content_does_not() {
+    assert_eq!(
+        read(vec![gallery(vec![
+            tile("Ana", true),
+            tile("de Silva, Ana", false),
+        ])]),
+        Observation::Active {
+            roster: vec![
+                participant("Ana", false),
+                ObservedParticipant {
+                    id: id(OTHERS_ID),
+                    name: None,
+                    is_local: false,
+                },
+            ],
+            floor: Some(id("Ana")),
+            local_speaking: false,
+        }
+    );
+    assert_eq!(
+        read(vec![gallery(vec![
+            tile("Ana", true),
+            tile("Content shared by Ana", false),
+        ])]),
+        Observation::Active {
+            roster: vec![participant("Ana", false)],
+            floor: Some(id("Ana")),
+            local_speaking: false,
+        }
+    );
 }
 
 #[test]

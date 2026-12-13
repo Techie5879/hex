@@ -16,6 +16,7 @@ pub const ADAPTER: fn(&Snapshot) -> Observation = observe;
 const COMPACT: &str = "Meeting compact view | ";
 const FRAME: &str = "vdi-frame-occlusion";
 const OWN_ID: &str = "\0self";
+const OTHERS_ID: &str = "\0others";
 
 /// A gallery and a compact view can show the same call. Match their titles
 /// before combining any marks, and always take the full gallery roster first.
@@ -39,26 +40,44 @@ fn observe(snapshot: &Snapshot) -> Observation {
         }
         _ => {}
     }
+    let compact_only = main.is_none() && compact.is_some();
     let mut call = Call::default();
+    if compact_only {
+        call.add_unknown_remote();
+    }
     for view in main.into_iter().chain(compact) {
         call.uncertain |= view.loose_frame;
         for (node, marked) in view.tiles {
-            let Some((person, muted)) = label(node).and_then(tile) else {
+            let Some(raw) = label(node) else {
                 call.uncertain |= marked;
                 continue;
             };
+            let text = normalize(raw);
+            let Some((person, muted)) = tile(&text) else {
+                call.uncertain |= marked;
+                if is_unparsed_person_tile(&text) {
+                    call.add_unknown_remote();
+                }
+                continue;
+            };
+            if muted {
+                call.mark_muted(&person.id);
+            }
             // Teams can leave a stale frame behind after mute.
             call.uncertain |= marked && muted;
             call.add(person, marked && !muted);
         }
-        for label in view.groups {
-            if label == "Nobody is speaking" {
+        for raw in view.groups {
+            let text = normalize(raw);
+            if text == "Nobody is speaking" {
                 call.uncertain = true;
                 continue;
             }
-            let speaker = if label == "You are speaking" {
+            let speaker = if text == "You are speaking" {
                 person("", true)
-            } else if let Some(name) = label.strip_suffix(" is speaking") {
+            } else if text == "is speaking" {
+                None
+            } else if let Some(name) = text.strip_suffix(" is speaking") {
                 person(name, false)
             } else {
                 continue;
@@ -76,6 +95,7 @@ fn observe(snapshot: &Snapshot) -> Observation {
 struct Call {
     roster: Vec<ObservedParticipant>,
     remote: Vec<AppParticipantId>,
+    muted: Vec<AppParticipantId>,
     local_speaking: bool,
     uncertain: bool,
 }
@@ -94,15 +114,40 @@ impl Call {
         }
     }
 
-    /// The microphone has its own track. Only a second remote speaker or
-    /// an unexplained mark makes the remote track ambiguous.
+    fn mark_muted(&mut self, id: &AppParticipantId) {
+        if !self.muted.contains(id) {
+            self.muted.push(id.clone());
+        }
+    }
+
+    /// Prevents `Roster::only_remote()` from assigning every remote utterance
+    /// to one person when the compact view or an unparseable gallery tile hides
+    /// other remote participants.
+    fn add_unknown_remote(&mut self) {
+        let Some(id) = AppParticipantId::parse(OTHERS_ID) else {
+            return;
+        };
+        if !self.roster.iter().any(|seen| seen.id == id) {
+            self.roster.push(ObservedParticipant {
+                id,
+                name: None,
+                is_local: false,
+            });
+        }
+    }
+
+    /// The microphone has its own track. Only a second remote speaker, a stale
+    /// mark on a muted tile, or an unexplained mark makes the floor ambiguous.
     fn observation(self) -> Observation {
-        let floor = if self.uncertain {
+        let own_id = AppParticipantId::parse(OWN_ID);
+        let muted_speaker = self.remote.iter().any(|id| self.muted.contains(id))
+            || (self.local_speaking && own_id.as_ref().is_some_and(|id| self.muted.contains(id)));
+        let floor = if self.uncertain || muted_speaker {
             None
         } else {
             match self.remote.as_slice() {
                 [only] => Some(only.clone()),
-                [] if self.local_speaking => AppParticipantId::parse(OWN_ID),
+                [] if self.local_speaking => own_id,
                 _ => None,
             }
         };
@@ -164,16 +209,34 @@ fn label(node: &Node) -> Option<&str> {
         .or(node.description.as_deref())
 }
 
+fn normalize(raw: &str) -> String {
+    raw.replace(super::is_invisible, "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn strip_tile_suffix(label: &str) -> Option<&str> {
+    label
+        .strip_suffix(", Context menu is available")
+        .or_else(|| label.strip_suffix(", Has context menu"))
+        .or_else(|| label.strip_suffix(" More options"))
+}
+
+fn is_unparsed_person_tile(label: &str) -> bool {
+    let Some(head) = strip_tile_suffix(label) else {
+        return false;
+    };
+    !head.to_ascii_lowercase().starts_with("content shared by")
+}
+
 /// Read English states from the end so "Richardson, Bob" keeps its comma.
 /// Anything else that looks like a state or shared content names nobody.
 fn tile(label: &str) -> Option<(ObservedParticipant, bool)> {
     let label = label.trim();
     let own = label.strip_prefix("Myself video, ");
     let label = own.unwrap_or(label);
-    let mut name = label
-        .strip_suffix(", Context menu is available")
-        .or_else(|| label.strip_suffix(", Has context menu"))
-        .or_else(|| label.strip_suffix(" More options"))?;
+    let mut name = strip_tile_suffix(label)?;
     let mut muted = false;
     while let Some((rest, state)) = name.rsplit_once(',') {
         let state = state.trim().to_ascii_lowercase();
