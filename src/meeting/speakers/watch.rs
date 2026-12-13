@@ -161,6 +161,7 @@ mod live {
     #[cfg(target_os = "windows")]
     use super::super::registry::uia_anchor;
     use super::super::registry::{CallApp, call_app_in};
+    use super::super::teams;
     use super::FloorTransitionTracker;
     use crate::accessibility::tree::{Budgets, Snapshot};
     #[cfg(target_os = "windows")]
@@ -252,11 +253,13 @@ mod live {
                 else {
                     return;
                 };
-                // The Google Meet app is read for as long as its own lab is
-                // on too: turning it off ends the reader at its next look.
-                if matches!(app, CallApp::Site(_)) {
-                    clock.reading = reading_the_meet_app;
-                }
+                // Check the app's own lab before every look, including the
+                // first one after finding a call on the microphone.
+                clock.reading = match app {
+                    CallApp::Site(_) => reading_the_meet_app,
+                    CallApp::Bundle(teams::BUNDLE_ID) => reading_teams,
+                    _ => lab_on,
+                };
                 let _ = model::installed_or_kick_background();
                 #[cfg(target_os = "macos")]
                 let (pace_ms, mut windows) = {
@@ -328,13 +331,12 @@ mod live {
     }
 
     /// The call app read while the app with this bundle id holds the
-    /// microphone, when Hex has an adapter for it. A browser is read as the
-    /// Google Meet app it may have installed only on Windows, while Labs ›
-    /// Google Meet speaker names is on.
+    /// microphone, when Hex has an enabled adapter for it.
     pub(super) fn readable(bundle_id: &str) -> Option<Readable> {
         let bundle_id = crate::microphone_activity::canonical_bundle_id_for(bundle_id, None)?;
         let meet_app = cfg!(target_os = "windows") && crate::labs::meet_app_speaker_names();
-        let (app, adapter) = call_app_in(bundle_id, meet_app)?;
+        let teams = cfg!(target_os = "macos") && crate::labs::teams_speaker_names();
+        let (app, adapter) = call_app_in(bundle_id, meet_app, teams)?;
         Some(Readable {
             bundle_id,
             app,
@@ -346,6 +348,10 @@ mod live {
     /// Google Meet app's own lab both on.
     fn reading_the_meet_app() -> bool {
         crate::app_settings::meeting_speaker_names() && crate::labs::meet_app_speaker_names()
+    }
+
+    fn reading_teams() -> bool {
+        crate::app_settings::meeting_speaker_names() && crate::labs::teams_speaker_names()
     }
 
     /// Waits for a call app Hex can read to hold the microphone. Nothing when

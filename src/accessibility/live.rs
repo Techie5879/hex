@@ -23,8 +23,8 @@ const MAX_STRING_UNITS: usize = 512;
 /// A value longer than this many characters is not asked for at all, so a
 /// document or a terminal's scrollback never crosses into Hex.
 const MAX_VALUE_CHARS: i64 = 4 * 1024;
-/// The most DOM classes kept for one element.
-const MAX_CLASSES: isize = 64;
+/// Teams can put its speaking marker after 164 generated Fluent UI classes.
+const MAX_CLASSES: isize = 512;
 
 /// `kCFNumberFloat64Type`.
 const CF_NUMBER_FLOAT64_TYPE: isize = 6;
@@ -481,8 +481,18 @@ mod tests {
         );
         assert!(classes(tile.0).is_empty());
         assert!(classes(ptr::null()).is_empty());
-        let many: Vec<&CfObject> = std::iter::repeat_n(&tile, 100).collect();
+        let many = vec![&tile; MAX_CLASSES as usize + 1];
         assert_eq!(classes(array(&many).0).len(), MAX_CLASSES as usize);
+    }
+
+    #[test]
+    fn a_teams_speaking_marker_survives_a_long_class_list() {
+        let generated = string("fixture-class");
+        let speaking = string("vdi-frame-occlusion");
+        let mut list = vec![&generated; 164];
+        list.push(&speaking);
+        let read = classes(array(&list).0);
+        assert_eq!(read.last().map(String::as_str), Some("vdi-frame-occlusion"));
     }
 
     #[test]

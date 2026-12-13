@@ -33,10 +33,9 @@ use super::{MeetingManifest, MeetingSource, TranscriptEntry};
 //
 // The reader and what it reads through are macOS and Windows only: they
 // take the snapshot Hex's Accessibility client (macOS) or UI Automation
-// reader (Windows) makes, and Linux Hex has no such client yet. The rules
-// that name or diarize a transcript from saved evidence and audio are every
-// OS's.
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+// reader (Windows) makes. Tests replay the same snapshots on every OS.
+// Naming and diarization from saved evidence and audio run on every OS.
+#[cfg(any(test, target_os = "macos", target_os = "windows"))]
 mod adapter;
 mod calibrate;
 mod campplus;
@@ -45,20 +44,22 @@ mod evidence;
 mod fbank;
 mod floor;
 mod handoff;
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(test, target_os = "macos", target_os = "windows"))]
 mod meet;
 mod model;
 mod names;
 mod naming;
 pub(super) use naming::CarryoverScope;
 mod prepared;
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(test, target_os = "macos", target_os = "windows"))]
 mod reader;
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(test, target_os = "macos", target_os = "windows"))]
 mod registry;
 mod resolve;
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(test, target_os = "macos", target_os = "windows"))]
 mod slack;
+#[cfg(any(test, target_os = "macos", target_os = "windows"))]
+mod teams;
 mod voiceprints;
 mod watch;
 

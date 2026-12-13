@@ -76,9 +76,8 @@ pub(super) struct Capabilities {
     /// Learn from corrections: watch the pasted field through Accessibility
     /// and add corrected names to Vocabulary (macOS).
     pub(super) learn_from_corrections: bool,
-    /// Speaker names: read who is speaking in Slack huddles to name remote
-    /// speakers in meeting transcripts (macOS Accessibility, Windows UI
-    /// Automation).
+    /// Read who is speaking in a supported call app to name remote
+    /// speakers in meeting transcripts.
     pub(super) meeting_speaker_names: bool,
     /// Import audio: decode a local audio file into a meeting in Meetings
     /// (macOS AVFoundation bridge).
@@ -1031,7 +1030,9 @@ const DIFFERENCES: &[(&str, Difference)] = &[
     (
         "meeting_speaker_names",
         Difference::Pending(
-            "macOS reads call-app speakers through Accessibility and Windows through UI              Automation; Linux has no call-app speaker reader yet",
+            "macOS Accessibility reads Slack and the Teams app's gallery and compact view. \
+             Windows UI Automation reads Slack and the installed Google Meet app. \
+             Linux has no call-app speaker reader yet",
         ),
     ),
     (

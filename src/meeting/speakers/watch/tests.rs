@@ -106,6 +106,7 @@ fn only_a_call_app_hex_can_read_gets_a_reader() {
     assert_eq!(slack.app, CallApp::Bundle("com.tinyspeck.slackmacgap"));
     for other in [
         "us.zoom.xos",
+        "com.microsoft.teams2",
         "com.google.Chrome",
         "invalid.hex.no-such-call-app",
         "",

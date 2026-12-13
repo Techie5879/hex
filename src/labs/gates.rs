@@ -113,6 +113,13 @@ pub fn meet_app_speaker_names() -> bool {
     feature_on(Feature::MeetAppSpeakerNames)
 }
 
+/// Read the Microsoft Teams window for speaker names on macOS. Checked
+/// when the speaker reader starts and before each look.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn teams_speaker_names() -> bool {
+    feature_on(Feature::TeamsSpeakerNames)
+}
+
 /// Labs › Hide meeting timer in menu bar: while a meeting records on macOS,
 /// omit the elapsed-time text beside Hex's recording icon in the menu bar
 /// (read on each status-item refresh, so toggling takes effect at once).
