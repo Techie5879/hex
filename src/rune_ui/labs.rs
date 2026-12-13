@@ -644,6 +644,9 @@ fn rows(ui: &Ui) -> Vec<Row> {
         if cfg!(target_os = "macos") {
             rows.push(row(Feature::CalendarMenu, Some(&CLOCK)));
         }
+        if caps.meeting_snapshots {
+            rows.push(row(Feature::MeetingSnapshots, Some(&CAMERA)));
+        }
         // Windows' UI Automation reader finds the Google Meet app's window.
         if caps.os == super::platform::Os::Windows && caps.meeting_speaker_names {
             rows.push(row(Feature::MeetAppSpeakerNames, None));

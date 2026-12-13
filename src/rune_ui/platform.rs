@@ -80,6 +80,8 @@ pub(super) struct Capabilities {
     /// speakers in meeting transcripts (macOS Accessibility, Windows UI
     /// Automation).
     pub(super) meeting_speaker_names: bool,
+    /// Read the Teams sharing region with Accessibility and ScreenCaptureKit.
+    pub(super) meeting_snapshots: bool,
     /// Import audio: decode a local audio file into a meeting in Meetings
     /// (macOS AVFoundation bridge).
     pub(super) meeting_import: bool,
@@ -112,6 +114,7 @@ impl Capabilities {
         screen_vocabulary: false,
         learn_from_corrections: false,
         meeting_speaker_names: false,
+        meeting_snapshots: false,
         meeting_import: false,
         airpods_direct_capture: true,
         cli_link: false,
@@ -137,6 +140,7 @@ impl Capabilities {
         screen_vocabulary: true,
         learn_from_corrections: true,
         meeting_speaker_names: true,
+        meeting_snapshots: true,
         meeting_import: true,
         airpods_direct_capture: false,
         cli_link: true,
@@ -162,6 +166,7 @@ impl Capabilities {
         screen_vocabulary: false,
         learn_from_corrections: false,
         meeting_speaker_names: true,
+        meeting_snapshots: false,
         meeting_import: false,
         airpods_direct_capture: false,
         cli_link: false,
@@ -1035,6 +1040,10 @@ const DIFFERENCES: &[(&str, Difference)] = &[
         ),
     ),
     (
+        "meeting_snapshots",
+        Difference::Pending("only macOS has a Teams share reader and window capture bridge"),
+    ),
+    (
         "meeting_import",
         Difference::Pending("only macOS links the AVFoundation audio-import decoder bridge so far"),
     ),
@@ -1055,7 +1064,7 @@ const DIFFERENCES: &[(&str, Difference)] = &[
 impl Capabilities {
     /// Every capability by name. Destructuring makes a new capability a
     /// compile error here until it is named.
-    pub(super) fn fields(self) -> [(&'static str, bool); 21] {
+    pub(super) fn fields(self) -> [(&'static str, bool); 22] {
         let Self {
             os: _,
             meetings,
@@ -1076,6 +1085,7 @@ impl Capabilities {
             screen_vocabulary,
             learn_from_corrections,
             meeting_speaker_names,
+            meeting_snapshots,
             meeting_import,
             airpods_direct_capture,
             cli_link,
@@ -1099,6 +1109,7 @@ impl Capabilities {
             ("screen_vocabulary", screen_vocabulary),
             ("learn_from_corrections", learn_from_corrections),
             ("meeting_speaker_names", meeting_speaker_names),
+            ("meeting_snapshots", meeting_snapshots),
             ("meeting_import", meeting_import),
             ("airpods_direct_capture", airpods_direct_capture),
             ("cli_link", cli_link),

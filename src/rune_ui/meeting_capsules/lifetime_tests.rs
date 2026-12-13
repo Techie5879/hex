@@ -7,6 +7,7 @@ fn recording() -> Kind {
         started: Instant::now(),
         automatic: false,
         warning: None,
+        snapshots: None,
     })
 }
 

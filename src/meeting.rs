@@ -78,6 +78,7 @@ pub mod retranscribe;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) mod runtime;
 pub(crate) mod seen_calls;
+pub(crate) mod snapshots;
 mod speakers;
 pub(crate) mod sweep;
 pub mod tags;
@@ -630,6 +631,13 @@ pub fn record(
         }
 
         let started = Instant::now();
+        let snapshots = snapshots::Session::start(
+            &manifest.id,
+            &meeting_dir,
+            capture_clock,
+            first_audio.clone(),
+            start.application.as_deref().or(manifest.app.as_deref()),
+        );
         speakers::kick_diarization_model_if_enabled();
         // Labs › Speaker names: reads who the call app shows speaking, for
         // as long as the recording runs.
@@ -663,6 +671,9 @@ pub fn record(
             take_updates(&mut manifest);
             thread::sleep(Duration::from_millis(100));
         }
+        if let Some(snapshots) = &snapshots {
+            snapshots.request_stop();
+        }
         take_updates(&mut manifest);
         if let Some(chapters) = live_chapters.as_ref().and_then(|live| live.finish()) {
             record_chapters(&meeting_dir, &mut manifest, chapters, updates.as_ref());
@@ -680,6 +691,7 @@ pub fn record(
         manifest.ended_at_ms = Some(now_ms());
         manifest.duration_ms = Some(started.elapsed().as_millis() as u64);
         let mut stats = join_audio_writer(writer)?;
+        drop(snapshots);
         stats.system.dropped_packets = system_drops.load(Ordering::Relaxed);
         stats.microphone.dropped_packets = microphone_drops.load(Ordering::Relaxed);
         manifest.system = stats.system;

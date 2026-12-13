@@ -18,6 +18,7 @@ Start with the document for your task.
 - [`../AGENTS.md`](../AGENTS.md): workflow, repo layout, cross-cutting invariants, and verification commands.
 - [`../ROADMAP.md`](../ROADMAP.md): active validation gates, unshipped work, and deliberate deferrals.
 - [`design-system.md`](design-system.md): Rune + `rune-kit` + OpenCode theme tokens, shared UI pieces, copy rules, and `--snap` scenes.
+- [Meeting snapshots](meeting-snapshots.md) covers local Teams capture, controls and retention on macOS.
 - [`cli.md`](cli.md): `hex` control CLI and `POST /control` protocol contract.
 - [`transcript-cli.md`](transcript-cli.md): read-only `hex history` and `hex meetings` JSON contracts.
 - [`streams.md`](streams.md): live `/streams` pushed-audio transcription contract.

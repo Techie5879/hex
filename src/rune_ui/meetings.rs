@@ -35,6 +35,7 @@ mod selection;
 mod setup;
 mod tags;
 
+pub(super) use detail::body_heading;
 use detail::*;
 
 pub(super) static MORE_ICON: rune::Icon = rune::Icon {
@@ -135,6 +136,7 @@ impl Transcript {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Meeting {
+    pub(super) snapshots: crate::meeting::snapshots::View,
     pub(super) id: String,
     pub(super) title: String,
     pub(super) title_source: crate::meeting::TitleSource,
@@ -273,6 +275,7 @@ pub(super) struct RuntimeError {
 
 #[derive(Default)]
 pub(super) struct MeetingsPane {
+    pub(super) snapshots: super::meeting_snapshots::Images,
     pub(super) view: View,
     /// Newest first, as the store lists them.
     pub(super) meetings: Vec<Meeting>,
@@ -500,13 +503,14 @@ pub(super) fn status_tag(p: Paint, status: Status, stop_pending: bool) -> Option
 /// itself, a rename, or a meeting delete's confirmation. False when none is
 /// waiting.
 pub(super) fn cancel_edit(ui: &mut Ui) -> bool {
+    let snapshot = ui.meetings.snapshots.confirming.take().is_some();
     if ui.meetings.selection.escape() {
         return true;
     }
     let renaming = ui.meetings.renaming.take().is_some();
     let tagging = ui.meetings.tagging.take().is_some();
     let deleting = ui.meetings.delete_armed.take().is_some();
-    renaming || tagging || deleting
+    renaming || tagging || deleting || snapshot
 }
 
 /// The setup screen while Meetings is off; otherwise the header's view

@@ -315,6 +315,9 @@ impl Feature {
             Self::UnifiedCapture => {
                 "With Screenshots on, the screenshot and record shortcuts open one picker with a bar under the menu bar: Screenshot or Record, and Area, Window, or Full screen. Nothing dims until you drag. Holding Shift alone closes the picker and starts an Annotate capture of the window under the pointer, drawing at once. Dragging a card from the corner shows a Trash target beside the stack. Off, the picker, the recording toolbar, and the cards work as before (macOS)"
             }
+            Self::MeetingSnapshots => {
+                "Save shared screens locally from the Teams app on macOS with the English interface. Requires Screen Recording and Accessibility permissions. Starts with the next recording."
+            }
             Self::MeetAppSpeakerNames => {
                 "With Speaker names on, a meeting recorded while Chrome, Edge or Brave holds the microphone reads the installed Google Meet app's own window (never a browser tab) through UI Automation every half second, and names remote speakers from who it marks as speaking, as Speaker names does for Slack huddles. Meet shows no account ids, so two remote people with the same name count as one. Off, no Meet window is read (Windows)"
             }

@@ -114,6 +114,7 @@ impl Feature {
             Self::UnifiedCapture => "Unified capture",
             Self::ClassicIndicator => "Classic indicator",
             Self::RiseAndFallSounds => "Rise and fall sounds",
+            Self::MeetingSnapshots => "Meeting snapshots",
             Self::MeetAppSpeakerNames => "Google Meet speaker names",
             Self::KeepBluetoothMicWarm => "Keep Bluetooth microphone warm",
             Self::DictationMic => "Pick the microphone from the CLI",
@@ -446,6 +447,9 @@ impl Feature {
             }
             Self::RiseAndFallSounds => {
                 "Add Rise and fall to Sounds: a rising start and a lower, falling stop"
+            }
+            Self::MeetingSnapshots => {
+                "Save shared screens from the Teams app on this Mac (English only)"
             }
             Self::MeetAppSpeakerNames => {
                 "Name remote speakers in calls you take in the installed Google Meet app, from who its window shows speaking"

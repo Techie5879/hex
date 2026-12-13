@@ -40,6 +40,7 @@ mod list_detail;
 mod lists;
 pub(crate) mod live_text;
 pub(crate) mod meeting_capsules;
+mod meeting_snapshots;
 mod meetings;
 pub(crate) use self::meetings::meeting_import_failed;
 #[cfg(hex_capture)]
@@ -1160,6 +1161,7 @@ impl Ui {
         self.history.delete_armed = None;
         self.history.selection.delete_armed = false;
         self.meetings.delete_armed = None;
+        self.meetings.snapshots.confirming = None;
         self.meetings.selection.delete_armed = false;
         self.modes.delete_armed = None;
         #[cfg(hex_capture)]
@@ -1304,6 +1306,7 @@ fn local_meetings(ui: &mut Ui) -> bool {
 fn setup(ui: &mut Ui, waker: Waker) {
     ui.modes.waker = Some(waker.clone());
     ui.modes.icon_cache = Some(rune::ImageCache::new(waker.clone()));
+    ui.meetings.snapshots.setup(waker.clone());
     #[cfg(hex_capture)]
     ui.captures.set_cache(rune::ImageCache::new(waker.clone()));
     if let Service::Pending(connect) = &mut ui.service {
@@ -1370,6 +1373,7 @@ fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         ui.modes.ensure_applications();
     }
     changed |= ui.modes.poll(ui.live());
+    changed |= ui.meetings.snapshots.poll(ui.meetings.selected.as_deref());
     changed |= modes::poll_chooser(ui);
     changed |= model_import::poll(ui);
     changed |= meetings::poll_import(ui);

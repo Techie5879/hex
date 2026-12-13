@@ -46,6 +46,7 @@ mod meeting_mute;
 mod meeting_radar;
 mod meeting_retranscribe;
 mod meeting_shortcut;
+mod meeting_snapshots;
 mod meeting_tags;
 mod meetings;
 mod menu;
@@ -343,6 +344,7 @@ pub(super) fn all_translations() -> impl Iterator<Item = &'static (&'static str,
         .chain(meeting_mute::TRANSLATIONS)
         .chain(meeting_radar::TRANSLATIONS)
         .chain(meeting_shortcut::TRANSLATIONS)
+        .chain(meeting_snapshots::TRANSLATIONS)
         .chain(confirm_cancel::TRANSLATIONS)
         .chain(middle_mouse::TRANSLATIONS)
         .chain(shortcut_paste::TRANSLATIONS)
@@ -717,6 +719,7 @@ mod tests {
         include_str!("../rune_ui/meeting_capsules/call_ended.rs"),
         include_str!("../rune_ui/meeting_capsules/panel.rs"),
         include_str!("../rune_ui/meeting_capsules/radar.rs"),
+        include_str!("../rune_ui/meeting_snapshots.rs"),
         include_str!("../rune_ui/meetings.rs"),
         include_str!("../rune_ui/meetings/detail.rs"),
         include_str!("../rune_ui/meetings/radar_terms.rs"),
@@ -928,6 +931,30 @@ mod tests {
             .flat_map(|set| [set.name(), set.character()]);
         for english in strings {
             assert_every_language(&table, english);
+        }
+    }
+
+    #[test]
+    fn snapshot_statuses_and_pill_notices_have_every_language() {
+        use crate::meeting::snapshots::Status;
+        let table: std::collections::HashMap<_, _> = all_translations().copied().collect();
+        for status in [
+            Status::Off,
+            Status::Waiting,
+            Status::Capturing,
+            Status::Paused,
+            Status::PermissionRequired,
+            Status::AccessibilityRequired,
+            Status::RestartRequired,
+            Status::LimitReached,
+            Status::Failed,
+            Status::WindowChanged,
+            Status::Complete,
+        ] {
+            assert_every_language(&table, status.label());
+            if status.needs_attention() {
+                assert_every_language(&table, status.pill_label());
+            }
         }
     }
 

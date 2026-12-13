@@ -71,6 +71,7 @@ impl MeetingsPane {
                        day: &str,
                        (hour, minute): (u32, u32),
                        minutes: u64| Meeting {
+            snapshots: Default::default(),
             id: id.into(),
             title: title.into(),
             title_source,

@@ -94,6 +94,7 @@ mod tests {
             | "dock_icon"
             | "screen_vocabulary"
             | "learn_from_corrections"
+            | "meeting_snapshots"
             | "meeting_import" => os == Os::Macos,
             "meeting_speaker_names" => os != Os::Linux,
             "meetings" | "keyboard_model_switching" => true,
