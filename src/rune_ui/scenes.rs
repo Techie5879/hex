@@ -853,6 +853,11 @@ pub(super) const SCENES: &[Scene] = &[
         ui.platform.calendar = platform::CalendarView::preview();
         ui.pane = Pane::Meetings;
     }),
+    ("meetings-snapshots", |ui| {
+        *ui = mac_fixture();
+        meeting_snapshots::fixture(ui);
+        ui.pane = Pane::Meetings;
+    }),
     ("meetings-recording", |ui| {
         *ui = mac_fixture();
         ui.meetings.select("preview-live".into());

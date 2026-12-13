@@ -104,6 +104,13 @@ fn main() {
     compile_swift_bridge("cleanup_tagger", "HEXCleanupTaggerBridge", &[], None);
     println!("cargo:rustc-link-lib=framework=CoreML");
     compile_swift_bridge("calendar", "HEXCalendarBridge", &[], None);
+    println!("cargo:rerun-if-changed=native/teams_snapshots.h");
+    compile_swift_bridge(
+        "meeting_snapshots",
+        "HEXMeetingSnapshots",
+        &[],
+        Some("native/teams_snapshots.h"),
+    );
     println!("cargo:rustc-link-lib=framework=EventKit");
     compile_permission_guide();
     println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
@@ -436,6 +443,10 @@ fn compile_swift_bridge(
     swift
         .arg(String::from_utf8_lossy(&sdk.stdout).trim())
         .args(["-target", target]);
+    if name == "meeting_snapshots" {
+        // The pixel conversion loop runs on every sampled frame.
+        swift.arg("-O");
+    }
     for framework in without_autolink {
         swift.args([
             "-Xfrontend",

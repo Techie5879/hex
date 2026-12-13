@@ -104,6 +104,11 @@ pub fn meeting_radar_terms() -> Vec<String> {
         .clone()
 }
 
+/// Read at recording start, before each Teams capture and before publication.
+pub fn meeting_snapshots() -> bool {
+    feature_on(Feature::MeetingSnapshots)
+}
+
 /// Labs › Google Meet speaker names: while a meeting records a
 /// call in a browser, read the installed Google Meet app's window for who is
 /// speaking (Windows; read where the speaker reader starts and at each of

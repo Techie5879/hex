@@ -288,6 +288,7 @@ fn pane_meeting_with(
     let start_ms = meeting.start_ms();
     Meeting {
         id: meeting.id.clone(),
+        snapshots: crate::meeting::snapshots::read(&folder),
         title: meeting.title(),
         title_source: manifest.title_source(),
         status: match meeting.status {

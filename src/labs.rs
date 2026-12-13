@@ -401,6 +401,11 @@ pub(crate) fn apply(settings: &LabsSettings) {
         let _guard = WRITE_LOCK.lock().unwrap_or_else(|error| error.into_inner());
         store_all(settings);
         LOADED.store(true, Ordering::Release);
+        // Serialize revocation with re-enabling the lab. Even a quick off/on
+        // must invalidate an in-flight frame until the next recording.
+        if !meeting_snapshots() {
+            crate::meeting::snapshots::disable_all();
+        }
     }
     // Labs › Pause from menu bar: turning it off resumes at once, without
     // waiting for the menu to refresh; the menu row hides itself there.
@@ -1066,6 +1071,19 @@ mod tests {
             Feature::from_name("meeting-lifecycle-events"),
             Some(feature)
         );
+    }
+
+    #[test]
+    fn meeting_snapshots_are_opt_in_on_macos() {
+        let feature = Feature::MeetingSnapshots;
+        assert_eq!(feature.name(), "meeting-snapshots");
+        assert_eq!(feature.settings_key(), "labs.meeting_snapshots");
+        assert_eq!(feature.group(), Group::Meetings);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos]);
+        assert_eq!(feature.added(), 20261213);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(feature.on_this_os(), cfg!(target_os = "macos"));
     }
 
     #[test]

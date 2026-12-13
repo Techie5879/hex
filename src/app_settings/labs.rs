@@ -349,6 +349,8 @@ pub struct LabsSettings {
     /// Slack, and names remote speakers (Windows; Labs › Google Meet
     /// speaker names).
     pub meet_app_speaker_names: bool,
+    /// Keep selected images of remote Teams screen shares with the meeting (macOS).
+    pub meeting_snapshots: bool,
     /// The local API names the meeting being recorded in `hex status` and
     /// streams its start, stop, transcribing, discard, and failure on
     /// `GET /meetings/events?events=lifecycle` (every OS; Labs › Meeting
@@ -778,6 +780,7 @@ impl Default for LabsSettings {
             meeting_microphone_mute: false,
             hide_meeting_menu_bar_timer: false,
             meet_app_speaker_names: false,
+            meeting_snapshots: false,
             meeting_lifecycle_events: false,
             meeting_tags: false,
             meeting_retranscribe: false,

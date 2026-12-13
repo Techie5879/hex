@@ -126,6 +126,7 @@ struct Recording {
     automatic: bool,
     /// The microphone is digitally silent (#1518).
     warning: Option<crate::meeting::TrackWarning>,
+    snapshots: Option<meeting::snapshots::Status>,
 }
 
 /// What the recording capsule is a function of, besides the live Show
@@ -159,6 +160,7 @@ impl PillModel {
                     started: now,
                     automatic: *automatic,
                     warning: None,
+                    snapshots: None,
                 });
                 self.call_ended = false;
             }
@@ -656,6 +658,10 @@ impl Pill {
             let mut radar_session = meeting::radar::RadarSession::new();
             while pill.records(&id) {
                 std::thread::sleep(Duration::from_secs(1));
+                let snapshots = meeting::snapshots::active_status(&id);
+                if let Some(recording) = pill.lock().recording.as_mut().filter(|r| r.id == id) {
+                    recording.snapshots = snapshots;
+                }
                 if pill.reconcile().as_ref() != Some(&id) {
                     continue;
                 }
@@ -1754,6 +1760,7 @@ mod tests {
                 started,
                 automatic: true,
                 warning: None,
+                snapshots: None,
             })
         };
         let (mut rt, _, _) = runtime(recording(Instant::now()), false, true, RECORDING);
@@ -1882,6 +1889,7 @@ mod tests {
             started: Instant::now() - Duration::from_secs(258),
             automatic: false,
             warning: None,
+            snapshots: None,
         })
     }
 
@@ -2869,6 +2877,7 @@ mod tests {
                     started: Instant::now() - Duration::from_secs(4),
                     automatic: true,
                     warning: None,
+                    snapshots: None,
                 }),
                 false,
                 RECORDING,
@@ -3199,6 +3208,11 @@ mod tests {
             ("auto-started", auto_started(), AUTO),
             ("recording-rest", live_recording("fixture"), RECORDING),
             ("recording-open", live_recording("fixture"), RECORDING),
+            (
+                "recording-window-changed",
+                live_recording("fixture"),
+                RECORDING,
+            ),
         ];
         let mut misses = Vec::new();
         for ((name, kind, size), dark) in states
@@ -3241,6 +3255,9 @@ mod tests {
                     {
                         shown.started = Instant::now() - Duration::from_secs(258);
                         *hovered = name == "recording-open";
+                        if name == "recording-window-changed" {
+                            shown.snapshots = Some(meeting::snapshots::Status::WindowChanged);
+                        }
                     }
                     fixture_scope(c);
                     c.live.entries = call();

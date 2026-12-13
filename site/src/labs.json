@@ -1086,6 +1086,17 @@
       "title": "Google Meet speaker names"
     },
     {
+      "added": "2026-12-13",
+      "group": "meetings",
+      "groupTitle": "Meetings",
+      "id": "meeting-snapshots",
+      "oses": [
+        "macos"
+      ],
+      "summary": "Save shared content from native Teams meetings on this Mac. English Teams UI only. Requires Screen Recording permission. Starts with the next recording.",
+      "title": "Meeting snapshots"
+    },
+    {
       "added": "2026-12-03",
       "group": "dictation",
       "groupTitle": "Dictation",

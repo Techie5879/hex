@@ -35,6 +35,7 @@ mod selection;
 mod setup;
 mod tags;
 
+pub(super) use detail::body_heading;
 use detail::*;
 
 pub(super) static MORE_ICON: rune::Icon = rune::Icon {
@@ -135,6 +136,7 @@ impl Transcript {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Meeting {
+    pub(super) snapshots: crate::meeting::snapshots::View,
     pub(super) id: String,
     pub(super) title: String,
     pub(super) title_source: crate::meeting::TitleSource,
@@ -273,6 +275,7 @@ pub(super) struct RuntimeError {
 
 #[derive(Default)]
 pub(super) struct MeetingsPane {
+    pub(super) snapshots: super::meeting_snapshots::Images,
     pub(super) view: View,
     /// Newest first, as the store lists them.
     pub(super) meetings: Vec<Meeting>,

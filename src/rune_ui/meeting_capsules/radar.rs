@@ -359,6 +359,7 @@ mod tests {
             started: Instant::now(),
             automatic: false,
             warning: None,
+            snapshots: None,
         });
         let presentation = offer_surface::Presentation::for_kind(&kind, false);
         let capsule = Capsule {

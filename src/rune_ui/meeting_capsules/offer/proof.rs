@@ -451,6 +451,7 @@ fn an_offer_started_recording_stopped_without_hovering_still_pauses_the_ready_pa
                 started: Instant::now(),
                 automatic: false,
                 warning: None,
+                snapshots: None,
             },
             Anchor::default(),
             tx,

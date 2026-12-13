@@ -221,6 +221,9 @@ pub(super) fn detail(ui: &Ui, p: Paint, meeting: &Meeting, layer: &mut Vec<El>) 
     if !meeting.chapters.is_empty() {
         body = body.child(chapters(p, meeting, &copied));
     }
+    if let Some(snapshots) = super::super::meeting_snapshots::view(ui, p, meeting) {
+        body = body.child(snapshots);
+    }
     let transcript_label = match meeting.status {
         Status::Starting | Status::Recording if !pane.stop_pending => tr("Live transcript"),
         Status::Starting | Status::Recording | Status::Transcribing => tr("Draft transcript"),
@@ -537,7 +540,7 @@ pub(super) fn transcript(
 /// A section of the detail's body (Summary, Chapters, Transcript): a muted
 /// label, as a settings section's, so it frames the 14 pt words under it
 /// rather than reading as more of them.
-pub(super) fn body_heading(p: Paint, key: &str, label: &str) -> El {
+pub(in crate::rune_ui) fn body_heading(p: Paint, key: &str, label: &str) -> El {
     text(label)
         .key(key)
         .role("heading")

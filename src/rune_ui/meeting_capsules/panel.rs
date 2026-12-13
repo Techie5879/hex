@@ -29,6 +29,7 @@ pub(super) enum Notice {
     Silent,
     /// For its first seconds, an automatic recording says so.
     Automatic,
+    Snapshot(meeting::snapshots::Status),
 }
 
 impl Notice {
@@ -38,13 +39,14 @@ impl Notice {
             Notice::CallAudioMuted => tr("Call audio muted"),
             Notice::Silent => tr("Microphone is silent"),
             Notice::Automatic => tr("Started automatically"),
+            Notice::Snapshot(status) => tr(status.pill_label()),
         }
     }
 
     fn color(self, p: Paint) -> rune::Color {
         match self {
             Notice::Muted | Notice::CallAudioMuted => p.muted(),
-            Notice::Silent => p.warning(),
+            Notice::Silent | Notice::Snapshot(_) => p.warning(),
             Notice::Automatic => p.faint(),
         }
     }
@@ -85,7 +87,10 @@ pub(super) fn recording_notice(shown: &Recording) -> Option<Notice> {
     } else if shown.automatic && shown.started.elapsed() < AUTOMATIC_LABEL {
         Some(Notice::Automatic)
     } else {
-        None
+        shown
+            .snapshots
+            .filter(|status| status.needs_attention())
+            .map(Notice::Snapshot)
     }
 }
 
@@ -1495,6 +1500,36 @@ mod tests {
         open_window(None, peek::LINK_FOOT)
     }
 
+    #[test]
+    fn only_snapshot_states_that_need_the_person_show_on_the_recording_pill() {
+        use meeting::snapshots::Status;
+        let shown = |snapshots| Recording {
+            id: "snapshot-fixture".into(),
+            title: "Teams test".into(),
+            started: std::time::Instant::now(),
+            automatic: false,
+            warning: None,
+            snapshots: Some(snapshots),
+        };
+        for status in [
+            Status::PermissionRequired,
+            Status::LimitReached,
+            Status::Failed,
+            Status::WindowChanged,
+        ] {
+            assert!(pill_notice(&shown(status)).is_some(), "{status:?}");
+        }
+        for status in [
+            Status::Off,
+            Status::Waiting,
+            Status::Capturing,
+            Status::Paused,
+            Status::Complete,
+        ] {
+            assert!(pill_notice(&shown(status)).is_none(), "{status:?}");
+        }
+    }
+
     fn noticed() -> Recording {
         Recording {
             id: "noticed".into(),
@@ -1502,6 +1537,7 @@ mod tests {
             started: Instant::now(),
             automatic: true,
             warning: None,
+            snapshots: None,
         }
     }
 
