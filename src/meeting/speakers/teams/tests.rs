@@ -304,6 +304,18 @@ fn compact_silence_and_conflicting_or_missing_names_leave_the_floor_open() {
 fn a_muted_gallery_tile_blocks_a_stale_compact_speaking_label() {
     let call = gallery(vec![tile("Ana", false), tile("Ben, muted", false)]);
     assert_eq!(floor(vec![call, compact("Sync", "Ben is speaking")]), None);
+    let own_muted = gallery(vec![
+        tile("Myself video, Carol, muted", false),
+        tile("Ana", false),
+    ]);
+    assert_eq!(
+        read(vec![own_muted, compact("Sync", "You are speaking")]),
+        Observation::Active {
+            roster: vec![participant("Carol", true), participant("Ana", false)],
+            floor: None,
+            local_speaking: false,
+        }
+    );
 }
 
 #[test]
@@ -324,29 +336,41 @@ fn non_ascii_spaces_and_invisible_marks_keep_self_tiles_local() {
 }
 
 #[test]
-fn unparseable_gallery_tile_adds_nameless_placeholder_but_shared_content_does_not() {
+fn unparseable_gallery_tile_adds_nameless_placeholder_but_shared_or_self_does_not() {
+    let others = ObservedParticipant {
+        id: id(OTHERS_ID),
+        name: None,
+        is_local: false,
+    };
     assert_eq!(
         read(vec![gallery(vec![
             tile("Ana", true),
             tile("de Silva, Ana", false),
         ])]),
         Observation::Active {
-            roster: vec![
-                participant("Ana", false),
-                ObservedParticipant {
-                    id: id(OTHERS_ID),
-                    name: None,
-                    is_local: false,
-                },
-            ],
+            roster: vec![participant("Ana", false), others.clone()],
             floor: Some(id("Ana")),
             local_speaking: false,
         }
     );
+    // A marked tile with an empty/unrecognized label also blocks only_remote.
+    assert_eq!(
+        read(vec![gallery(vec![tile("Ana", true), item("", true)])]),
+        Observation::Active {
+            roster: vec![participant("Ana", false), others],
+            floor: None,
+            local_speaking: false,
+        }
+    );
+    // Shared-content tiles and unparseable own tiles do not add a phantom remote.
     assert_eq!(
         read(vec![gallery(vec![
             tile("Ana", true),
             tile("Content shared by Ana", false),
+            item(
+                "Myself video, de Silva, Ana, unmuted, Has context menu",
+                false
+            ),
         ])]),
         Observation::Active {
             roster: vec![participant("Ana", false)],

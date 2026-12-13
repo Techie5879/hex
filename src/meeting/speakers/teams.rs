@@ -50,12 +50,15 @@ fn observe(snapshot: &Snapshot) -> Observation {
         for (node, marked) in view.tiles {
             let Some(raw) = label(node) else {
                 call.uncertain |= marked;
+                if marked {
+                    call.add_unknown_remote();
+                }
                 continue;
             };
             let text = normalize(raw);
             let Some((person, muted)) = tile(&text) else {
                 call.uncertain |= marked;
-                if is_unparsed_person_tile(&text) {
+                if is_unparsed_remote_tile(&text, marked) {
                     call.add_unknown_remote();
                 }
                 continue;
@@ -140,21 +143,23 @@ impl Call {
     /// mark on a muted tile, or an unexplained mark makes the floor ambiguous.
     fn observation(self) -> Observation {
         let own_id = AppParticipantId::parse(OWN_ID);
+        let own_muted = own_id.as_ref().is_some_and(|id| self.muted.contains(id));
+        let local_speaking = self.local_speaking && !own_muted;
         let muted_speaker = self.remote.iter().any(|id| self.muted.contains(id))
-            || (self.local_speaking && own_id.as_ref().is_some_and(|id| self.muted.contains(id)));
+            || (self.local_speaking && own_muted);
         let floor = if self.uncertain || muted_speaker {
             None
         } else {
             match self.remote.as_slice() {
                 [only] => Some(only.clone()),
-                [] if self.local_speaking => own_id,
+                [] if local_speaking => own_id,
                 _ => None,
             }
         };
         Observation::Active {
             roster: self.roster,
             floor,
-            local_speaking: self.local_speaking,
+            local_speaking,
         }
     }
 }
@@ -223,17 +228,18 @@ fn strip_tile_suffix(label: &str) -> Option<&str> {
         .or_else(|| label.strip_suffix(" More options"))
 }
 
-fn is_unparsed_person_tile(label: &str) -> bool {
-    let Some(head) = strip_tile_suffix(label) else {
+fn is_unparsed_remote_tile(label: &str, marked: bool) -> bool {
+    if label.starts_with("Myself video, ")
+        || label.to_ascii_lowercase().starts_with("content shared by")
+    {
         return false;
-    };
-    !head.to_ascii_lowercase().starts_with("content shared by")
+    }
+    marked || strip_tile_suffix(label).is_some()
 }
 
 /// Read English states from the end so "Richardson, Bob" keeps its comma.
 /// Anything else that looks like a state or shared content names nobody.
 fn tile(label: &str) -> Option<(ObservedParticipant, bool)> {
-    let label = label.trim();
     let own = label.strip_prefix("Myself video, ");
     let label = own.unwrap_or(label);
     let mut name = strip_tile_suffix(label)?;
@@ -265,8 +271,7 @@ fn tile(label: &str) -> Option<(ObservedParticipant, bool)> {
 
 /// Strip stacked badges before SpeakerName applies its length limit.
 fn person(shown: &str, mut is_local: bool) -> Option<ObservedParticipant> {
-    let visible = shown.replace(super::is_invisible, "");
-    let mut name = visible.trim();
+    let mut name = shown.trim();
     while let Some((rest, tag)) = name.rsplit_once(char::is_whitespace) {
         match tag.to_ascii_lowercase().as_str() {
             "(you)" | "(me)" => is_local = true,
