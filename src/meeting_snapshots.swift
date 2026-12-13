@@ -183,8 +183,12 @@ private func state() throws -> TeamsState {
     // Teams builds its Chromium accessibility tree on demand.
     if requestedWebAX != app.processIdentifier {
         try bound(root, deadline)
-        AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-        requestedWebAX = app.processIdentifier
+        let axStatus = AXUIElementSetAttributeValue(
+            root, "AXManualAccessibility" as CFString, kCFBooleanTrue
+        )
+        if axStatus == .success || axStatus == .attributeUnsupported {
+            requestedWebAX = app.processIdentifier
+        }
     }
     let windows = try elements(root, kAXWindowsAttribute, limit: 32, deadline)
     var windowNodes: [Node] = []
@@ -434,7 +438,8 @@ public func hexTeamsSnapshotCapture(_ output: UnsafeMutablePointer<HexTeamsSnaps
             output.pointee.status = 0
             transferred = true
         } catch {
-            let status = (error as NSError).code == -3801
+            let nsError = error as NSError
+            let status = (nsError.domain == SCStreamErrorDomain && nsError.code == -3801)
                 ? SnapshotStatus.needsScreenRecording : (error as? SnapshotStatus ?? .captureFailure)
             output.pointee.status = status.rawValue
         }

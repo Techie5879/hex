@@ -134,6 +134,7 @@ struct CachedMeeting {
 }
 
 struct CachedSnapshots {
+    dir: Option<std::time::SystemTime>,
     index: Option<(u64, std::time::SystemTime)>,
     view: snapshots::View,
 }
@@ -147,17 +148,28 @@ impl CachedMeeting {
             self.snapshots = None;
             return snapshots::read(folder);
         }
-        // Deleting a snapshot replaces the index without changing the manifest.
-        let index = std::fs::symlink_metadata(folder.join("snapshots/index.json"))
+        // Deleting a snapshot replaces the index without changing the manifest,
+        // and external removal/replacement of image files updates the directory mtime.
+        let snapshots_dir = folder.join("snapshots");
+        let dir = std::fs::symlink_metadata(&snapshots_dir)
             .ok()
-            .and_then(|meta| Some((meta.len(), meta.modified().ok()?)));
+            .filter(|meta| meta.is_dir())
+            .and_then(|meta| meta.modified().ok());
+        let index = dir.and_then(|_| {
+            std::fs::symlink_metadata(snapshots_dir.join("index.json"))
+                .ok()
+                .filter(|meta| meta.is_file())
+                .and_then(|meta| Some((meta.len(), meta.modified().ok()?)))
+        });
         if let Some(cached) = &self.snapshots
+            && cached.dir == dir
             && cached.index == index
         {
             return cached.view.clone();
         }
         let view = snapshots::read(folder);
         self.snapshots = Some(CachedSnapshots {
+            dir,
             index,
             view: view.clone(),
         });
@@ -585,7 +597,7 @@ mod tests {
         let asset = "a".repeat(64);
         let index = images.join("index.json");
         let mut data = serde_json::json!({"version": 1, "next": 2, "entries": [
-            {"id":1, "at_ms":0, "until_ms":500, "width":1, "height":1, "asset":asset}
+            {"id":1, "at_ms":0, "width":1, "height":1, "asset":asset}
         ]});
         let image = images.join(format!("{asset}.png"));
         std::fs::write(&image, []).unwrap();
@@ -593,9 +605,15 @@ mod tests {
         std::fs::write(&index, data.to_string()).unwrap();
         let saved = scan();
         assert_eq!(saved.images.len(), 1);
-        // Re-projecting the index would notice the absent asset.
-        std::fs::remove_file(image).unwrap();
         assert_eq!(scan(), saved);
+        // Removing an asset updates the snapshots directory mtime and invalidates the cache.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::remove_file(&image).unwrap();
+        assert!(scan().images.is_empty());
+        // Restoring and then deleting via index.json also updates the projection.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&image, []).unwrap();
+        assert_eq!(scan().images.len(), 1);
         data["entries"] = serde_json::json!([]);
         std::fs::write(index, data.to_string()).unwrap();
         let deleted = scan();

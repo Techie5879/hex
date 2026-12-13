@@ -130,7 +130,6 @@ pub(super) fn view(ui: &Ui, p: Paint, meeting: &Meeting) -> Option<El> {
             tr("Allow Accessibility"),
             PermissionAction::ShowGuide(PermissionKind::Accessibility),
         )),
-        Status::RestartRequired => Some((tr("Restart Hex"), PermissionAction::Restart)),
         _ => None,
     };
     if supported

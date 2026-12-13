@@ -2781,7 +2781,6 @@ fn meeting_snapshots_pause_and_permission_actions_follow_status() {
             Status::AccessibilityRequired,
             PermissionAction::ShowGuide(PermissionKind::Accessibility),
         ),
-        (Status::RestartRequired, PermissionAction::Restart),
     ] {
         let meeting = rt
             .state
@@ -2801,6 +2800,22 @@ fn meeting_snapshots_pause_and_permission_actions_follow_status() {
         settle(&mut rt);
         assert!(asked(&rt).contains(&PlatformRequest::Permission(action)));
     }
+    let meeting = rt
+        .state
+        .meetings
+        .meetings
+        .iter_mut()
+        .find(|meeting| meeting.id == "preview-live")
+        .unwrap();
+    meeting.snapshots.status = Status::RestartRequired;
+    refresh(&mut rt);
+    assert!(rt.find("snapshots-pause").is_some());
+    assert!(rt.find("snapshots-permission").is_none());
+    assert!(
+        texts(&rt)
+            .iter()
+            .any(|text| text == "Turns on when Hex restarts")
+    );
 }
 
 #[test]
