@@ -10,6 +10,7 @@ use super::controls::{ButtonKind, Paint};
 use super::lists::{error_panel, row_button};
 use super::{Ui, meetings::Meeting};
 use crate::desktop::i18n::{tr, tr_fill};
+use crate::desktop::onboarding::{PermissionAction, PermissionKind};
 use crate::meeting::snapshots::Status;
 
 const PAGE_SIZE: usize = 6;
@@ -18,7 +19,7 @@ const PREVIEW_HEIGHT: f32 = 90.0;
 
 #[derive(Default)]
 pub(super) struct Images {
-    confirming: Option<u64>,
+    pub(super) confirming: Option<u64>,
     cache: Option<rune::ImageCache>,
     waker: Option<rune::Waker>,
     thumbnails: RefCell<HashMap<PathBuf, rune::Image>>,
@@ -81,10 +82,14 @@ impl Images {
 pub(super) fn view(ui: &Ui, p: Paint, meeting: &Meeting) -> Option<El> {
     let snapshots = &meeting.snapshots;
     let supported = ui.platform.caps.meeting_snapshots;
-    if snapshots.images.is_empty() && !snapshots.active {
+    let state = &ui.meetings.snapshots;
+    if snapshots.images.is_empty()
+        && !snapshots.active
+        && !snapshots.status.needs_attention()
+        && state.error.is_none()
+    {
         return None;
     }
-    let state = &ui.meetings.snapshots;
     let mut header = row().key("snapshot-header").gap(8.0).center_y().child(
         super::meetings::body_heading(p, "snapshot-label", tr("Meeting snapshots"))
             .grow(1.0)
@@ -116,23 +121,30 @@ pub(super) fn view(ui: &Ui, p: Paint, meeting: &Meeting) -> Option<El> {
         );
     }
     let mut body = col().key("meeting-snapshots").gap(8.0).child(header);
+    let permission = match snapshots.status {
+        Status::PermissionRequired => Some((
+            tr("Allow Screen Recording"),
+            PermissionAction::ShowGuide(PermissionKind::ScreenRecording),
+        )),
+        Status::AccessibilityRequired => Some((
+            tr("Allow Accessibility"),
+            PermissionAction::ShowGuide(PermissionKind::Accessibility),
+        )),
+        Status::RestartRequired => Some((tr("Restart Hex"), PermissionAction::Restart)),
+        _ => None,
+    };
     if supported
         && ui.settings.labs.meeting_snapshots
-        && snapshots.status == Status::PermissionRequired
         && meeting.status.is_active()
+        && let Some((label, action)) = permission
     {
-        body = body.child(row_button(
+        body = body.child(row().child(row_button(
             p,
             "snapshots-permission",
-            tr("Allow Screen Recording"),
+            label,
             ButtonKind::Secondary,
-            |ui: &mut Ui, _| {
-                use crate::desktop::onboarding::{PermissionAction, PermissionKind};
-                ui.ask(super::platform::PlatformRequest::Permission(
-                    PermissionAction::ShowGuide(PermissionKind::ScreenRecording),
-                ));
-            },
-        ));
+            move |ui: &mut Ui, _| ui.ask(super::platform::PlatformRequest::Permission(action)),
+        )));
     }
     let local = tr(
         "Images stay on this computer and follow this meeting's retention. They are not sent to OpenCode.",
@@ -180,7 +192,7 @@ pub(super) fn view(ui: &Ui, p: Paint, meeting: &Meeting) -> Option<El> {
         state.thumbnails.borrow_mut().clear();
         return Some(body);
     }
-    body = body.child(row_button(
+    body = body.child(row().child(row_button(
         p,
         "snapshots-toggle-images",
         if state.expanded {
@@ -194,7 +206,7 @@ pub(super) fn view(ui: &Ui, p: Paint, meeting: &Meeting) -> Option<El> {
             ui.meetings.snapshots.confirming = None;
             fixture_page(ui);
         },
-    ));
+    )));
     if !state.expanded {
         state.thumbnails.borrow_mut().clear();
         return Some(body);
@@ -269,17 +281,20 @@ pub(super) fn view(ui: &Ui, p: Paint, meeting: &Meeting) -> Option<El> {
                                 .font(p.tabular(p.meta()))
                                 .color(p.muted()),
                         )
-                        .child(row_button(
-                            p,
-                            &format!("{key}-open"),
-                            &tr_fill("Show image at {}", &timestamp),
-                            ButtonKind::Secondary,
-                            move |ui: &mut Ui, _| {
-                                if ui.live() {
-                                    crate::meeting::reveal(&path);
-                                }
-                            },
-                        ))
+                        .child(
+                            row_button(
+                                p,
+                                &format!("{key}-open"),
+                                tr("Show in Finder"),
+                                ButtonKind::Secondary,
+                                move |ui: &mut Ui, _| {
+                                    if ui.live() {
+                                        crate::meeting::reveal(&path);
+                                    }
+                                },
+                            )
+                            .label(tr_fill("Show image at {}", &timestamp)),
+                        )
                         .child(if state.confirming == Some(image_id) {
                             col()
                                 .gap(4.0)
@@ -438,7 +453,6 @@ pub(super) fn fixture(ui: &mut Ui) {
             .push(crate::meeting::snapshots::Snapshot {
                 id: id as u64,
                 at_ms: id as u64 * 30_000,
-                until_ms: (id as u64 + 1) * 30_000,
                 path: path.clone(),
                 thumbnail: path,
                 width,

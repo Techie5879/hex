@@ -7,11 +7,12 @@ import ScreenCaptureKit
 // No UI, permission requests, logs, file writes, or participant automation here.
 private enum SnapshotStatus: Int32, Error {
     case needsScreenRecording = 1, noRemoteShare = 2, selfShare = 3
-    case minimized = 4, ambiguous = 5, captureFailure = 6
+    case minimized = 4, ambiguous = 5, captureFailure = 6, needsAccessibility = 7
 }
 
 private let teamsBundle = "com.microsoft.teams2"
 private let captureLock = NSLock()
+private var requestedWebAX: pid_t? // Protected by captureLock.
 private let maxPixels = 1600
 
 // One native SCK request at a time, including across timed-out invocations.
@@ -172,13 +173,19 @@ private struct TeamsState {
 }
 
 private func state() throws -> TeamsState {
-    guard AXIsProcessTrusted() else { throw SnapshotStatus.captureFailure }
+    guard AXIsProcessTrusted() else { throw SnapshotStatus.needsAccessibility }
     let apps = NSRunningApplication.runningApplications(withBundleIdentifier: teamsBundle)
         .filter { !$0.isTerminated }
     guard apps.count <= 1 else { throw SnapshotStatus.ambiguous }
     guard let app = apps.first else { throw SnapshotStatus.noRemoteShare }
     let deadline = Deadline(seconds: 1.5)
     let root = AXUIElementCreateApplication(app.processIdentifier)
+    // Teams builds its Chromium accessibility tree on demand.
+    if requestedWebAX != app.processIdentifier {
+        try bound(root, deadline)
+        AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        requestedWebAX = app.processIdentifier
+    }
     let windows = try elements(root, kAXWindowsAttribute, limit: 32, deadline)
     var windowNodes: [Node] = []
     for window in windows { windowNodes.append(try node(window, deadline)) }
@@ -277,7 +284,7 @@ private func content(_ deadline: Deadline) throws -> SCShareableContent {
     SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: false) { value, error in
         sckGate.finish()
         if let value, error == nil { box.finish(.success(value)) }
-        else { box.finish(.failure(SnapshotStatus.captureFailure)) }
+        else { box.finish(.failure(error ?? SnapshotStatus.captureFailure)) }
     }
     return try box.wait(deadline)
 }
@@ -317,7 +324,7 @@ private func image(_ window: SCWindow, _ state: TeamsState, _ deadline: Deadline
     SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) { value, error in
         sckGate.finish()
         if let value, error == nil { box.finish(.success(value)) }
-        else { box.finish(.failure(SnapshotStatus.captureFailure)) }
+        else { box.finish(.failure(error ?? SnapshotStatus.captureFailure)) }
     }
     let result = try box.wait(deadline)
     guard result.width == config.width, result.height == config.height,
@@ -402,7 +409,6 @@ public func hexTeamsSnapshotCapture(_ output: UnsafeMutablePointer<HexTeamsSnaps
     guard !sckGate.isActive else { return }
     autoreleasepool {
         do {
-            guard CGPreflightScreenCaptureAccess() else { throw SnapshotStatus.needsScreenRecording }
             let before = try state()
             // One shared two-second budget for all asynchronous SCK callbacks.
             let deadline = Deadline(seconds: 2)
@@ -417,7 +423,7 @@ public func hexTeamsSnapshotCapture(_ output: UnsafeMutablePointer<HexTeamsSnaps
             var transferred = false
             defer { if !transferred { free(rgba) } }
             // Revalidate after conversion, immediately before ownership transfer.
-            guard CGPreflightScreenCaptureAccess(), try state().same(as: before) else { throw SnapshotStatus.captureFailure }
+            guard try state().same(as: before) else { throw SnapshotStatus.captureFailure }
             output.pointee.width = UInt32(width)
             output.pointee.height = UInt32(height)
             output.pointee.window = window.windowID
@@ -428,7 +434,9 @@ public func hexTeamsSnapshotCapture(_ output: UnsafeMutablePointer<HexTeamsSnaps
             output.pointee.status = 0
             transferred = true
         } catch {
-            output.pointee.status = (error as? SnapshotStatus ?? .captureFailure).rawValue
+            let status = (error as NSError).code == -3801
+                ? SnapshotStatus.needsScreenRecording : (error as? SnapshotStatus ?? .captureFailure)
+            output.pointee.status = status.rawValue
         }
     }
 }

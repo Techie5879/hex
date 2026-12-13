@@ -55,8 +55,11 @@ impl Selector {
 
     /// Commit comparison history only after storage accepted the selection.
     /// A failed write must remain retryable.
-    pub fn remember(&mut self, frame: Frame, now: u64) {
-        self.recent.push_front(frame);
+    pub fn remember(&mut self, chosen: Selection, now: u64) {
+        if !chosen.sparse {
+            self.observing_since = None;
+        }
+        self.recent.push_front(chosen.frame);
         self.recent.truncate(2);
         self.saved_at = Some(now);
     }
@@ -90,19 +93,24 @@ impl Selector {
             candidate.frame = frame;
         }
         let candidate = self.candidate.as_ref()?;
-        if self
-            .recent
-            .iter()
-            .any(|last| compatible(last, &candidate.frame) && changed(last, &candidate.frame) < 3)
-        {
+        // The current slide stays a duplicate. Older slides can recur once
+        // the return has lasted long enough to rule out a brief bounce.
+        let age = now.saturating_sub(candidate.since);
+        if self.recent.iter().enumerate().any(|(index, last)| {
+            (index == 0 || age < 5_000)
+                && compatible(last, &candidate.frame)
+                && changed(last, &candidate.frame) < 3
+        }) {
+            if candidate.observations >= 2 {
+                self.observing_since = None;
+            }
             return None;
         }
         let small_edit = self.recent.front().is_some_and(|last| {
             compatible(last, &candidate.frame)
                 && changed(last, &candidate.frame) < (candidate.frame.pixels.len() / 800).max(4)
         });
-        let stable = candidate.observations >= 2
-            && now.saturating_sub(candidate.since) >= if small_edit { 1500 } else { 500 };
+        let stable = candidate.observations >= 2 && age >= if small_edit { 1500 } else { 500 };
         let sparse = !stable
             && match self.saved_at {
                 Some(at) => now.saturating_sub(at.max(started)) >= 30_000,
@@ -159,7 +167,7 @@ mod tests {
     }
     fn accept(selector: &mut Selector, frame: Frame, at: u64) -> bool {
         if let Some(chosen) = selector.observe(frame, at) {
-            selector.remember(chosen.frame, at);
+            selector.remember(chosen, at);
             true
         } else {
             false
@@ -265,6 +273,38 @@ mod tests {
         assert!(!accept(&mut selector, other.clone(), 1000));
         assert!(accept(&mut selector, other, 1500));
     }
+    fn slides(steps: impl Iterator<Item = (u64, u8)>) -> Vec<(u64, u8, bool)> {
+        let mut selector = Selector::default();
+        let mut saved = Vec::new();
+        for (now, color) in steps {
+            let mut slide = frame();
+            slide.pixels.fill(color);
+            if let Some(chosen) = selector.observe(slide, now) {
+                saved.push((now, chosen.frame.pixels[0], chosen.sparse));
+                selector.remember(chosen, now);
+            }
+        }
+        saved
+    }
+
+    #[test]
+    fn a_long_static_slide_does_not_make_the_transition_sparse() {
+        let held = (0..=62).map(|step| (step * 500, 0));
+        assert_eq!(
+            slides(held.chain([(31_500, 100), (32_000, 200), (32_500, 200)])),
+            [(500, 0, false), (32_500, 200, false)]
+        );
+    }
+
+    #[test]
+    fn a_settled_return_to_a_previous_slide_is_saved_again() {
+        let steps = (0..=16).map(|step| (step * 500, if (2..4).contains(&step) { 200 } else { 0 }));
+        assert_eq!(
+            slides(steps),
+            [(500, 0, false), (1500, 200, false), (7000, 0, false)]
+        );
+    }
+
     #[test]
     fn blinking_caret_does_not_fill_the_meeting() {
         let mut selector = Selector::default();
@@ -293,7 +333,7 @@ mod tests {
             if let Some(chosen) = selector.observe(f, step * 500) {
                 assert!(chosen.sparse);
                 saved.push(step * 500);
-                selector.remember(chosen.frame, step * 500);
+                selector.remember(chosen, step * 500);
             }
         }
         assert_eq!(saved.len(), 3);

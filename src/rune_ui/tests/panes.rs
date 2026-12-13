@@ -2699,7 +2699,6 @@ fn meeting_snapshots_page_and_keep_retained_images_when_disabled() {
         let mut image = template.clone();
         image.id = id;
         image.at_ms = id * 30_000;
-        image.until_ms = (id + 1) * 30_000;
         image.path = std::path::PathBuf::from(format!("fixture-snapshot-{id}.png"));
         image.thumbnail = image.path.clone();
         meeting.snapshots.images.push(image);
@@ -2772,28 +2771,40 @@ fn meeting_snapshots_pause_and_permission_actions_follow_status() {
     assert!(rt.accessibility_action("snapshots-pause", rune::accesskit::Action::Click, None));
     settle(&mut rt);
     assert!(texts(&rt).iter().any(|text| text == "Resume snapshots"));
-    let meeting = rt
-        .state
-        .meetings
-        .meetings
-        .iter_mut()
-        .find(|meeting| meeting.id == "preview-live")
-        .unwrap();
-    meeting.snapshots.status = crate::meeting::snapshots::Status::PermissionRequired;
-    refresh(&mut rt);
-    assert!(rt.find("snapshots-pause").is_some());
-    assert!(rt.find("snapshots-permission").is_some());
-    assert!(rt.accessibility_action("snapshots-permission", rune::accesskit::Action::Click, None));
-    settle(&mut rt);
-    assert!(
-        asked(&rt).contains(&PlatformRequest::Permission(PermissionAction::ShowGuide(
-            PermissionKind::ScreenRecording,
-        )))
-    );
+    use crate::meeting::snapshots::Status;
+    for (status, action) in [
+        (
+            Status::PermissionRequired,
+            PermissionAction::ShowGuide(PermissionKind::ScreenRecording),
+        ),
+        (
+            Status::AccessibilityRequired,
+            PermissionAction::ShowGuide(PermissionKind::Accessibility),
+        ),
+        (Status::RestartRequired, PermissionAction::Restart),
+    ] {
+        let meeting = rt
+            .state
+            .meetings
+            .meetings
+            .iter_mut()
+            .find(|meeting| meeting.id == "preview-live")
+            .unwrap();
+        meeting.snapshots.status = status;
+        refresh(&mut rt);
+        assert!(rt.find("snapshots-pause").is_some());
+        assert!(rt.accessibility_action(
+            "snapshots-permission",
+            rune::accesskit::Action::Click,
+            None
+        ));
+        settle(&mut rt);
+        assert!(asked(&rt).contains(&PlatformRequest::Permission(action)));
+    }
 }
 
 #[test]
-fn meeting_snapshots_show_only_for_a_session_or_saved_images() {
+fn meeting_snapshots_show_for_sessions_saved_images_or_diagnostics() {
     let mut rt = runtime("meetings-recording", true, PANE_SIZE);
     rt.state.settings.labs.meeting_snapshots = true;
     refresh(&mut rt);
@@ -2820,6 +2831,21 @@ fn meeting_snapshots_show_only_for_a_session_or_saved_images() {
     assert!(
         rt.find("meeting-snapshots").is_none(),
         "old empty meetings have no snapshot section"
+    );
+    let completed = rt
+        .state
+        .meetings
+        .meetings
+        .iter_mut()
+        .find(|meeting| meeting.id == "preview-notes")
+        .unwrap();
+    completed.snapshots.status = crate::meeting::snapshots::Status::Failed;
+    refresh(&mut rt);
+    assert!(rt.find("snapshots-status").is_some());
+    assert!(
+        texts(&rt)
+            .iter()
+            .any(|text| text == "Snapshots unavailable")
     );
 }
 

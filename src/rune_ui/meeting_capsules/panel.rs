@@ -1513,6 +1513,8 @@ mod tests {
         };
         for status in [
             Status::PermissionRequired,
+            Status::AccessibilityRequired,
+            Status::RestartRequired,
             Status::LimitReached,
             Status::Failed,
             Status::WindowChanged,

@@ -1161,6 +1161,7 @@ impl Ui {
         self.history.delete_armed = None;
         self.history.selection.delete_armed = false;
         self.meetings.delete_armed = None;
+        self.meetings.snapshots.confirming = None;
         self.meetings.selection.delete_armed = false;
         self.modes.delete_armed = None;
         #[cfg(hex_capture)]

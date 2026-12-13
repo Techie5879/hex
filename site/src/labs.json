@@ -1093,7 +1093,7 @@
       "oses": [
         "macos"
       ],
-      "summary": "Save shared content from native Teams meetings on this Mac. English Teams UI only. Requires Screen Recording permission. Starts with the next recording.",
+      "summary": "Save shared screens from the Teams app on this Mac (English only)",
       "title": "Meeting snapshots"
     },
     {

@@ -635,7 +635,8 @@ pub fn record(
             &manifest.id,
             &meeting_dir,
             capture_clock,
-            start.application.as_deref(),
+            first_audio.clone(),
+            start.application.as_deref().or(manifest.app.as_deref()),
         );
         speakers::kick_diarization_model_if_enabled();
         // Labs › Speaker names: reads who the call app shows speaking, for

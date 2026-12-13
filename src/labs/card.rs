@@ -449,7 +449,7 @@ impl Feature {
                 "Add Rise and fall to Sounds: a rising start and a lower, falling stop"
             }
             Self::MeetingSnapshots => {
-                "Save shared content from native Teams meetings on this Mac. English Teams UI only. Requires Screen Recording permission. Starts with the next recording."
+                "Save shared screens from the Teams app on this Mac (English only)"
             }
             Self::MeetAppSpeakerNames => {
                 "Name remote speakers in calls you take in the installed Google Meet app, from who its window shows speaking"

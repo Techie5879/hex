@@ -944,6 +944,8 @@ mod tests {
             Status::Capturing,
             Status::Paused,
             Status::PermissionRequired,
+            Status::AccessibilityRequired,
+            Status::RestartRequired,
             Status::LimitReached,
             Status::Failed,
             Status::WindowChanged,

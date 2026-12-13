@@ -13,6 +13,7 @@ use super::meetings::{Chapter, Meeting, Status, Transcript, Turn};
 use super::platform::MeetingRequest;
 #[cfg(not(target_os = "macos"))]
 use crate::desktop::i18n::tr;
+use crate::meeting::snapshots;
 
 const RESCAN: Duration = Duration::from_secs(1);
 
@@ -129,6 +130,39 @@ struct CachedMeeting {
     source: std::sync::Arc<crate::meeting::query::Meeting>,
     transcript: Transcript,
     chapters: std::sync::Arc<[Chapter]>,
+    snapshots: Option<CachedSnapshots>,
+}
+
+struct CachedSnapshots {
+    index: Option<(u64, std::time::SystemTime)>,
+    view: snapshots::View,
+}
+
+impl CachedMeeting {
+    fn snapshots(&mut self, folder: &std::path::Path) -> snapshots::View {
+        if !cfg!(any(target_os = "macos", test)) {
+            return snapshots::View::default();
+        }
+        if self.source.in_progress || snapshots::active_status(&self.source.id).is_some() {
+            self.snapshots = None;
+            return snapshots::read(folder);
+        }
+        // Deleting a snapshot replaces the index without changing the manifest.
+        let index = std::fs::symlink_metadata(folder.join("snapshots/index.json"))
+            .ok()
+            .and_then(|meta| Some((meta.len(), meta.modified().ok()?)));
+        if let Some(cached) = &self.snapshots
+            && cached.index == index
+        {
+            return cached.view.clone();
+        }
+        let view = snapshots::read(folder);
+        self.snapshots = Some(CachedSnapshots {
+            index,
+            view: view.clone(),
+        });
+        view
+    }
 }
 
 #[derive(Default)]
@@ -160,24 +194,28 @@ impl MeetingScanner {
             .meetings
             .iter()
             .map(|meeting| {
-                let (transcript, chapters) = match self.cached.get(&meeting.id) {
-                    Some(hit) if std::sync::Arc::ptr_eq(&hit.source, meeting) => {
-                        (hit.transcript.clone(), std::sync::Arc::clone(&hit.chapters))
+                let cached = self.cached.entry(meeting.id.clone()).or_insert_with(|| {
+                    let (transcript, chapters) = pane_content(meeting, now_ms);
+                    CachedMeeting {
+                        source: meeting.clone(),
+                        transcript,
+                        chapters,
+                        snapshots: None,
                     }
-                    _ => {
-                        let (transcript, chapters) = pane_content(meeting, now_ms);
-                        self.cached.insert(
-                            meeting.id.clone(),
-                            CachedMeeting {
-                                source: std::sync::Arc::clone(meeting),
-                                transcript: transcript.clone(),
-                                chapters: std::sync::Arc::clone(&chapters),
-                            },
-                        );
-                        (transcript, chapters)
-                    }
-                };
-                pane_meeting_with(meeting, root, now_ms, transcript, chapters)
+                });
+                if !std::sync::Arc::ptr_eq(&cached.source, meeting) {
+                    cached.source = meeting.clone();
+                    (cached.transcript, cached.chapters) = pane_content(meeting, now_ms);
+                }
+                let snapshots = cached.snapshots(&root.join(&meeting.id));
+                pane_meeting_with(
+                    meeting,
+                    root,
+                    now_ms,
+                    cached.transcript.clone(),
+                    cached.chapters.clone(),
+                    snapshots,
+                )
             })
             .collect())
     }
@@ -271,7 +309,14 @@ fn pane_meeting(
     now_ms: u64,
 ) -> Meeting {
     let (transcript, chapters) = pane_content(meeting, now_ms);
-    pane_meeting_with(meeting, root, now_ms, transcript, chapters)
+    pane_meeting_with(
+        meeting,
+        root,
+        now_ms,
+        transcript,
+        chapters,
+        snapshots::read(&root.join(&meeting.id)),
+    )
 }
 
 fn pane_meeting_with(
@@ -280,6 +325,7 @@ fn pane_meeting_with(
     now_ms: u64,
     transcript: Transcript,
     chapters: std::sync::Arc<[Chapter]>,
+    snapshots: snapshots::View,
 ) -> Meeting {
     use crate::meeting::MeetingStatus;
     let manifest = &meeting.manifest;
@@ -288,7 +334,7 @@ fn pane_meeting_with(
     let start_ms = meeting.start_ms();
     Meeting {
         id: meeting.id.clone(),
-        snapshots: crate::meeting::snapshots::read(&folder),
+        snapshots,
         title: meeting.title(),
         title_source: manifest.title_source(),
         status: match meeting.status {
@@ -517,6 +563,45 @@ mod tests {
             wait_for_poll(&mut feed).is_none(),
             "an unchanged listing is not sent again"
         );
+    }
+
+    #[test]
+    fn meeting_snapshots_cache_tracks_completed_index_changes() {
+        let root = std::env::temp_dir().join(format!("hex-snapshot-cache-{}", std::process::id()));
+        let id = "1790000500000-1002";
+        let folder = root.join(id);
+        let images = folder.join("snapshots");
+        std::fs::create_dir_all(&images).unwrap();
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/meetings")
+            .join(id);
+        std::fs::copy(fixture.join("manifest.json"), folder.join("manifest.json")).unwrap();
+        let mut scanner = MeetingScanner {
+            library: Some(crate::meeting::query::Library::new(&root)),
+            ..Default::default()
+        };
+        let mut scan = || scanner.scan().unwrap().remove(0).snapshots;
+        assert_eq!(scan().status, snapshots::Status::Failed);
+        let asset = "a".repeat(64);
+        let index = images.join("index.json");
+        let mut data = serde_json::json!({"version": 1, "next": 2, "entries": [
+            {"id":1, "at_ms":0, "until_ms":500, "width":1, "height":1, "asset":asset}
+        ]});
+        let image = images.join(format!("{asset}.png"));
+        std::fs::write(&image, []).unwrap();
+        std::fs::write(images.join(format!("{asset}-thumb.png")), []).unwrap();
+        std::fs::write(&index, data.to_string()).unwrap();
+        let saved = scan();
+        assert_eq!(saved.images.len(), 1);
+        // Re-projecting the index would notice the absent asset.
+        std::fs::remove_file(image).unwrap();
+        assert_eq!(scan(), saved);
+        data["entries"] = serde_json::json!([]);
+        std::fs::write(index, data.to_string()).unwrap();
+        let deleted = scan();
+        assert_eq!(deleted.status, snapshots::Status::Complete);
+        assert!(deleted.images.is_empty());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

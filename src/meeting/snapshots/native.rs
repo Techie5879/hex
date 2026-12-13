@@ -2,19 +2,21 @@
 use super::Status;
 use super::selector::Frame;
 
-pub(super) struct Unavailable {
-    pub status: Status,
-    pub interrupted: bool,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Unavailable {
+    NoShare,
+    CaptureFailure,
+    Interrupted(Status),
 }
 
-fn unavailable(code: i32) -> Unavailable {
-    Unavailable {
-        status: match code {
-            1 => Status::PermissionRequired,
-            2..=5 => Status::Waiting,
-            _ => Status::Failed,
-        },
-        interrupted: code != 2,
+pub(super) fn unavailable(code: i32) -> Unavailable {
+    match code {
+        1 => Unavailable::Interrupted(Status::PermissionRequired),
+        2 => Unavailable::NoShare,
+        3..=5 => Unavailable::Interrupted(Status::Waiting),
+        6 => Unavailable::CaptureFailure,
+        7 => Unavailable::Interrupted(Status::AccessibilityRequired),
+        _ => Unavailable::Interrupted(Status::Failed),
     }
 }
 
@@ -42,10 +44,22 @@ unsafe extern "C" {
 pub(super) fn capture() -> Result<Frame, Unavailable> {
     let mut native = NativeFrame::default();
     if !crate::labs::meeting_snapshots() {
-        return Err(Unavailable {
-            status: Status::Off,
-            interrupted: true,
-        });
+        return Err(Unavailable::Interrupted(Status::Off));
+    }
+    #[cfg(hex_capture)]
+    {
+        use crate::capture_host::{ScreenAccess, screen_access};
+        match screen_access() {
+            ScreenAccess::Off => return Err(Unavailable::Interrupted(Status::PermissionRequired)),
+            ScreenAccess::NeedsRestart => {
+                return Err(Unavailable::Interrupted(Status::RestartRequired));
+            }
+            ScreenAccess::Allowed => {}
+        }
+    }
+    #[cfg(not(hex_capture))]
+    if !crate::meeting::screen_recording_permitted() {
+        return Err(Unavailable::Interrupted(Status::PermissionRequired));
     }
     // SAFETY: the Swift bridge fills the repr(C) record synchronously. Its
     // returned malloc allocation stays valid until the matching free call.
@@ -98,9 +112,13 @@ mod tests {
     }
     #[test]
     fn minimization_and_ambiguity_remain_distinct_from_no_share() {
-        assert!(!unavailable(2).interrupted);
+        assert_eq!(unavailable(2), Unavailable::NoShare);
+        assert_eq!(
+            unavailable(7),
+            Unavailable::Interrupted(Status::AccessibilityRequired)
+        );
         for code in [1, 3, 4, 5, 6] {
-            assert!(unavailable(code).interrupted);
+            assert_ne!(unavailable(code), Unavailable::NoShare);
         }
     }
 }

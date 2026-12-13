@@ -11,6 +11,8 @@ pub enum Status {
     Capturing,
     Paused,
     PermissionRequired,
+    AccessibilityRequired,
+    RestartRequired,
     LimitReached,
     Failed,
     WindowChanged,
@@ -21,14 +23,20 @@ impl Status {
     pub fn needs_attention(self) -> bool {
         matches!(
             self,
-            Self::PermissionRequired | Self::LimitReached | Self::Failed | Self::WindowChanged
+            Self::PermissionRequired
+                | Self::AccessibilityRequired
+                | Self::RestartRequired
+                | Self::LimitReached
+                | Self::Failed
+                | Self::WindowChanged
         )
     }
 
     pub fn pill_label(self) -> &'static str {
         match self {
             Self::WindowChanged => "Window changed",
-            Self::PermissionRequired => "Allow snapshots",
+            Self::PermissionRequired | Self::AccessibilityRequired => "Allow snapshots",
+            Self::RestartRequired => "Restart Hex",
             Self::Failed => "Snapshots failed",
             Self::LimitReached => "Snapshot limit",
             _ => self.label(),
@@ -42,6 +50,8 @@ impl Status {
             Self::Capturing => "Taking snapshots",
             Self::Paused => "Snapshots paused",
             Self::PermissionRequired => "Allow Screen Recording to take snapshots",
+            Self::AccessibilityRequired => "Allow Accessibility to take snapshots",
+            Self::RestartRequired => "Turns on when Hex restarts",
             Self::LimitReached => "Snapshot storage limit reached",
             Self::Failed => "Snapshots unavailable",
             Self::WindowChanged => "Teams window changed. Start a new recording for snapshots.",
@@ -54,7 +64,6 @@ impl Status {
 pub struct Snapshot {
     pub id: u64,
     pub at_ms: u64,
-    pub until_ms: u64,
     pub path: PathBuf,
     pub thumbnail: PathBuf,
     pub width: u32,
@@ -75,7 +84,7 @@ mod selector;
 mod store;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -103,11 +112,16 @@ impl SessionState {
         !self.paused && !self.disabled && self.generation == generation
     }
 
-    fn unavailable(&mut self, reason: native::Unavailable, established: bool) {
-        if established && reason.interrupted {
+    fn unavailable(&mut self, reason: native::Unavailable, established: bool, failures: u8) {
+        use native::Unavailable;
+        if established && reason != Unavailable::NoShare {
             self.store.mark_gap();
         }
-        self.status = reason.status;
+        self.status = match reason {
+            Unavailable::Interrupted(status) => status,
+            Unavailable::CaptureFailure if failures >= 5 => Status::Failed,
+            Unavailable::CaptureFailure | Unavailable::NoShare => Status::Waiting,
+        };
     }
 
     fn rejected_binding(&mut self) {
@@ -140,9 +154,6 @@ fn directory(id: &str) -> Option<PathBuf> {
 /// Reads the active manager's projection, or the same durable index after it
 /// closes. Called by the Meetings background reader, never the paint thread.
 pub fn read(directory: &std::path::Path) -> View {
-    if !cfg!(target_os = "macos") {
-        return View::default();
-    }
     let Some(id) = directory.file_name().and_then(|name| name.to_str()) else {
         return View::default();
     };
@@ -245,11 +256,10 @@ impl Session {
         id: &str,
         directory: &std::path::Path,
         clock: Instant,
+        first_audio: Arc<AtomicU64>,
         application: Option<&str>,
     ) -> Option<Self> {
-        if !cfg!(target_os = "macos")
-            || !crate::labs::meeting_snapshots()
-            || application.is_some_and(|app| app != "com.microsoft.teams2")
+        if !cfg!(target_os = "macos") || !crate::labs::meeting_snapshots() || !admitted(application)
         {
             return None;
         }
@@ -291,7 +301,7 @@ impl Session {
         let worker_stop = stop.clone();
         let worker = thread::Builder::new()
             .name("meeting-snapshots".into())
-            .spawn(move || run(state, worker_stop, clock));
+            .spawn(move || run(state, worker_stop, clock, &first_audio));
         match worker {
             Ok(worker) => Some(Self {
                 id: id.to_owned(),
@@ -324,11 +334,32 @@ impl Drop for Session {
     }
 }
 
-fn run(shared: Shared, stop: Arc<AtomicBool>, clock: Instant) {
+fn admitted(application: Option<&str>) -> bool {
+    matches!(
+        application,
+        None | Some("com.microsoft.teams2" | "Microsoft Teams")
+    )
+}
+
+fn audio_time_ms(elapsed: Duration, first_audio: &AtomicU64) -> u64 {
+    // NO_AUDIO_YET is u64::MAX, so samples before audio land at zero.
+    (elapsed.as_micros() as u64).saturating_sub(first_audio.load(Ordering::Relaxed)) / 1_000
+}
+
+fn count_failures(previous: u8, result: &Result<selector::Frame, native::Unavailable>) -> u8 {
+    if matches!(result, Err(native::Unavailable::CaptureFailure)) {
+        previous.saturating_add(1)
+    } else {
+        0
+    }
+}
+
+fn run(shared: Shared, stop: Arc<AtomicBool>, clock: Instant, first_audio: &AtomicU64) {
     crate::transcription::background_priority::deprioritize_background_thread();
     let mut selector = selector::Selector::default();
     let mut observed_generation = 0;
     let mut pinned_window = None;
+    let mut failures = 0;
     while !stop.load(Ordering::Acquire) {
         if !crate::labs::meeting_snapshots() {
             lock(&shared).status = Status::Off;
@@ -342,7 +373,7 @@ fn run(shared: Shared, stop: Arc<AtomicBool>, clock: Instant) {
             if state.paused || state.status == Status::LimitReached {
                 drop(state);
                 selector.reset();
-                wait(&stop);
+                wait(&stop, 500);
                 continue;
             }
             state.generation
@@ -357,14 +388,15 @@ fn run(shared: Shared, stop: Arc<AtomicBool>, clock: Instant) {
             if pinned_window.is_some() {
                 lock(&shared).store.mark_gap();
             }
-            wait(&stop);
+            wait(&stop, 500);
             continue;
         }
         if stop.load(Ordering::Acquire) || !crate::labs::meeting_snapshots() {
             break;
         }
+        let at = audio_time_ms(clock.elapsed(), first_audio);
         let result = native::capture();
-        let at = clock.elapsed().as_millis() as u64;
+        failures = count_failures(failures, &result);
         let mut state = lock(&shared);
         let dictating = crate::transcription::engine::dictation_busy();
         if dictating && pinned_window.is_some() {
@@ -377,7 +409,7 @@ fn run(shared: Shared, stop: Arc<AtomicBool>, clock: Instant) {
         {
             selector.reset();
             drop(state);
-            wait(&stop);
+            wait(&stop, 500);
             continue;
         }
         match result {
@@ -385,11 +417,7 @@ fn run(shared: Shared, stop: Arc<AtomicBool>, clock: Instant) {
                 if pinned_window.is_none_or(|window| window == (frame.window, frame.binding)) =>
             {
                 pinned_window = Some((frame.window, frame.binding));
-                state.status = if state.store.has_images() {
-                    Status::Capturing
-                } else {
-                    Status::Waiting
-                };
+                state.status = Status::Capturing;
                 // Selection and PNG encoding are CPU work, not state mutation.
                 // Release the state mutex and revalidate publication afterwards.
                 drop(state);
@@ -407,18 +435,13 @@ fn run(shared: Shared, stop: Arc<AtomicBool>, clock: Instant) {
                 } else if let Some(chosen) = chosen {
                     let result = prepared
                         .expect("chosen frame was prepared")
-                        .and_then(|prepared| state.store.add_prepared(&prepared, chosen.since, at));
+                        .and_then(|prepared| state.store.add_prepared(&prepared, chosen.since));
                     match result {
                         Ok(true) => {
                             if chosen.sparse {
                                 state.store.mark_gap();
                             }
-                            selector.remember(chosen.frame, at);
-                            state.status = if state.store.has_images() {
-                                Status::Capturing
-                            } else {
-                                Status::Waiting
-                            };
+                            selector.remember(chosen, at);
                         }
                         Ok(false) => {
                             state.store.mark_gap();
@@ -441,16 +464,26 @@ fn run(shared: Shared, stop: Arc<AtomicBool>, clock: Instant) {
                 break;
             }
             Err(reason) => {
-                state.unavailable(reason, pinned_window.is_some());
+                state.unavailable(reason, pinned_window.is_some(), failures);
                 selector.reset();
             }
         }
+        let interval = poll_ms(state.status);
         drop(state);
-        wait(&stop);
+        wait(&stop, interval);
     }
 }
-fn wait(stop: &AtomicBool) {
-    for _ in 0..10 {
+
+fn poll_ms(status: Status) -> u64 {
+    if status == Status::Capturing {
+        500
+    } else {
+        2_500
+    }
+}
+
+fn wait(stop: &AtomicBool, ms: u64) {
+    for _ in 0..ms / 50 {
         if stop.load(Ordering::Acquire) {
             break;
         }
@@ -462,12 +495,81 @@ fn wait(stop: &AtomicBool) {
 mod tests {
     use super::*;
     #[test]
+    fn only_teams_and_manual_recordings_are_admitted() {
+        for app in [None, Some("com.microsoft.teams2"), Some("Microsoft Teams")] {
+            assert!(admitted(app));
+        }
+        for app in ["Google Meet", "Zoom", "example.other"] {
+            assert!(!admitted(Some(app)));
+        }
+    }
+
+    #[test]
+    fn capture_time_is_relative_to_the_first_audio_sample() {
+        let first = AtomicU64::new(super::super::NO_AUDIO_YET);
+        let elapsed = Duration::from_micros(2_000_100);
+        assert_eq!(audio_time_ms(elapsed, &first), 0);
+        first.store(1_000_200, Ordering::Relaxed);
+        assert_eq!(audio_time_ms(elapsed, &first), 999);
+        assert_eq!(audio_time_ms(Duration::from_secs(1), &first), 0);
+    }
+
+    #[test]
+    fn idle_and_permission_states_poll_slowly() {
+        for status in [
+            Status::Waiting,
+            Status::PermissionRequired,
+            Status::AccessibilityRequired,
+            Status::RestartRequired,
+        ] {
+            assert_eq!(poll_ms(status), 2500);
+        }
+        assert_eq!(poll_ms(Status::Capturing), 500);
+    }
+
+    #[test]
+    fn only_five_consecutive_capture_failures_raise_a_warning() {
+        let directory =
+            std::env::temp_dir().join(format!("hex-snapshot-failures-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let mut state = SessionState {
+            store: store::Store::new(&directory).unwrap(),
+            status: Status::Capturing,
+            paused: false,
+            generation: 0,
+            disabled: false,
+        };
+        let mut failures = 0;
+        for code in [6, 6, 6, 6, 2, 6, 6, 6, 6] {
+            let reason = native::unavailable(code);
+            failures = count_failures(failures, &Err(reason));
+            state.unavailable(reason, true, failures);
+            assert_eq!(state.status, Status::Waiting);
+        }
+        assert!(state.store.view(state.status).has_gaps);
+        let reason = native::unavailable(6);
+        failures = count_failures(failures, &Err(reason));
+        state.unavailable(reason, true, failures);
+        assert_eq!(state.status, Status::Failed);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn disabled_capture_creates_no_directory_or_worker() {
         let directory =
             std::env::temp_dir().join(format!("hex-snapshot-gate-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         for app in [None, Some("com.microsoft.teams2"), Some("example.other")] {
-            assert!(Session::start("fixture", &directory, Instant::now(), app).is_none());
+            assert!(
+                Session::start(
+                    "fixture",
+                    &directory,
+                    Instant::now(),
+                    Arc::new(AtomicU64::new(super::super::NO_AUDIO_YET)),
+                    app
+                )
+                .is_none()
+            );
         }
         assert!(!directory.join("snapshots").exists());
         assert!(active_status("fixture").is_none());
@@ -545,25 +647,13 @@ mod tests {
                 disabled: false,
             };
             // Waiting before a share has ever been established is ordinary.
-            state.unavailable(
-                native::Unavailable {
-                    status: Status::Waiting,
-                    interrupted: false,
-                },
-                false,
-            );
+            state.unavailable(native::Unavailable::NoShare, false, 0);
             assert!(!state.store.view(state.status).has_gaps);
             state.status = Status::Capturing;
             if rejected_binding {
                 state.rejected_binding();
             } else {
-                state.unavailable(
-                    native::Unavailable {
-                        status: Status::Waiting,
-                        interrupted: true,
-                    },
-                    true,
-                );
+                state.unavailable(native::Unavailable::Interrupted(Status::Waiting), true, 0);
             }
             state.status = Status::Capturing;
             assert!(

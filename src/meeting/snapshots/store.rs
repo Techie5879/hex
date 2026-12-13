@@ -17,7 +17,6 @@ const MAX_INDEX: u64 = 1024 * 1024;
 struct Entry {
     id: u64,
     at_ms: u64,
-    until_ms: u64,
     asset: String,
     width: u32,
     height: u32,
@@ -119,31 +118,26 @@ impl Store {
         }
         write_asset(&self.directory.join("index.json"), &bytes)
     }
-    pub fn has_images(&self) -> bool {
-        !self.index.entries.is_empty()
-    }
     #[cfg(test)]
-    pub fn add(&mut self, frame: &Frame, at_ms: u64, until_ms: u64) -> Result<bool> {
-        self.add_prepared(&Prepared::new(frame)?, at_ms, until_ms)
+    pub fn add(&mut self, frame: &Frame, at_ms: u64) -> Result<bool> {
+        self.add_prepared(&Prepared::new(frame)?, at_ms)
     }
-    pub fn add_prepared(&mut self, prepared: &Prepared, at_ms: u64, until_ms: u64) -> Result<bool> {
-        self.publish(prepared, at_ms, until_ms, write_asset)
+    pub fn add_prepared(&mut self, prepared: &Prepared, at_ms: u64) -> Result<bool> {
+        self.publish(prepared, at_ms, write_asset)
     }
     #[cfg(test)]
     fn add_with_writer(
         &mut self,
         frame: &Frame,
         at_ms: u64,
-        until_ms: u64,
         write: impl FnMut(&Path, &[u8]) -> Result<()>,
     ) -> Result<bool> {
-        self.publish(&Prepared::new(frame)?, at_ms, until_ms, write)
+        self.publish(&Prepared::new(frame)?, at_ms, write)
     }
     fn publish(
         &mut self,
         prepared: &Prepared,
         at_ms: u64,
-        until_ms: u64,
         mut write: impl FnMut(&Path, &[u8]) -> Result<()>,
     ) -> Result<bool> {
         check_directory(&self.directory)?;
@@ -153,9 +147,6 @@ impl Store {
         let asset = &prepared.asset;
         if self.index.deleted_assets.contains(asset) {
             return Ok(true);
-        }
-        if self.index.deleted_assets.len() >= MAX_IMAGES {
-            return Ok(false);
         }
         let path = self.directory.join(format!("{asset}.png"));
         let thumbnail = self.directory.join(format!("{asset}-thumb.png"));
@@ -188,7 +179,6 @@ impl Store {
         next.entries.push(Entry {
             id: next.next,
             at_ms,
-            until_ms,
             asset: asset.clone(),
             width: prepared.width,
             height: prepared.height,
@@ -212,7 +202,7 @@ impl Store {
         next.entries.retain(|entry| entry.id != id);
         if !next.deleted_assets.contains(&entry.asset) {
             if next.deleted_assets.len() >= MAX_DELETED {
-                return Err(eyre!("snapshot deletion limit"));
+                next.deleted_assets.remove(0);
             }
             next.deleted_assets.push(entry.asset.clone());
         }
@@ -258,7 +248,6 @@ impl Store {
             || index.entries.iter().any(|e| {
                 !ids.insert(e.id)
                     || e.id >= index.next
-                    || e.at_ms > e.until_ms
                     || e.width == 0
                     || e.height == 0
                     || e.width > 1600
@@ -377,7 +366,6 @@ fn project(directory: &Path, index: &Index, status: Status) -> View {
                 (regular(&path) && regular(&thumbnail)).then_some(Snapshot {
                     id: e.id,
                     at_ms: e.at_ms,
-                    until_ms: e.until_ms,
                     path,
                     thumbnail,
                     width: e.width,
@@ -440,19 +428,22 @@ mod tests {
         }
     }
     #[test]
-    fn deleting_after_the_admission_limit_keeps_remaining_images_readable() {
+    fn bounded_deletion_history_never_blocks_new_images() {
         let p = directory();
         let mut store = Store::new(&p).unwrap();
         let mut other = frame();
-        store.add(&other, 1, 2).unwrap();
+        store.add(&other, 1).unwrap();
         other.pixels[0] = 50;
-        store.add(&other, 3, 4).unwrap();
-        store.index.deleted_assets = (0..MAX_IMAGES).map(|n| format!("{n:064x}")).collect();
+        store.add(&other, 3).unwrap();
+        store.index.deleted_assets = (0..MAX_DELETED).map(|n| format!("{n:064x}")).collect();
         store.persist(&store.index).unwrap();
         store.delete(1).unwrap();
-        let restored = Store::load(&p).unwrap();
-        assert_eq!(restored.index.deleted_assets.len(), MAX_IMAGES + 1);
-        assert_eq!(restored.view(Status::Complete).images.len(), 1);
+        let mut restored = Store::load(&p).unwrap();
+        assert_eq!(restored.index.deleted_assets.len(), MAX_DELETED);
+        assert_eq!(restored.index.deleted_assets[0], format!("{:064x}", 1));
+        other.pixels[0] = 25;
+        assert!(restored.add(&other, 5).unwrap());
+        assert_eq!(restored.view(Status::Complete).images.len(), 2);
         fs::remove_dir_all(p).unwrap();
     }
 
@@ -460,8 +451,8 @@ mod tests {
     fn exact_revisits_share_files_but_keep_separate_timestamps() {
         let p = directory();
         let mut store = Store::new(&p).unwrap();
-        assert!(store.add(&frame(), 1, 2).unwrap());
-        assert!(store.add(&frame(), 10, 11).unwrap());
+        assert!(store.add(&frame(), 1).unwrap());
+        assert!(store.add(&frame(), 10).unwrap());
         let restored = Store::load(&p).unwrap().view(Status::Complete);
         assert_eq!(restored.images.len(), 2);
         assert_eq!(restored.images[0].path, restored.images[1].path);
@@ -471,7 +462,7 @@ mod tests {
         assert!(restored.images[0].path.exists());
         store.delete(2).unwrap();
         assert!(!restored.images[0].path.exists());
-        assert!(store.add(&frame(), 20, 21).unwrap());
+        assert!(store.add(&frame(), 20).unwrap());
         assert!(
             store.index.entries.is_empty(),
             "a deleted visible image must not immediately return"
@@ -483,7 +474,7 @@ mod tests {
     fn malformed_or_escaping_indexes_are_refused() {
         let p = directory();
         let mut store = Store::new(&p).unwrap();
-        store.add(&frame(), 1, 2).unwrap();
+        store.add(&frame(), 1).unwrap();
         store.index.entries[0].asset = "../../elsewhere".into();
         store.persist(&store.index).unwrap();
         assert!(Store::load(&p).is_err());
@@ -504,7 +495,7 @@ mod tests {
                 let p = directory();
                 let mut store = Store::new(&p).unwrap();
                 let mut call = 0;
-                let result = store.add_with_writer(&frame(), 1, 2, |path, bytes| {
+                let result = store.add_with_writer(&frame(), 1, |path, bytes| {
                     let fail = call == failure_at;
                     call += 1;
                     if fail {
@@ -525,7 +516,7 @@ mod tests {
                         .images
                         .is_empty()
                 );
-                assert!(store.add(&frame(), 1, 2).unwrap());
+                assert!(store.add(&frame(), 1).unwrap());
                 let restored = Store::load(&p).unwrap().view(Status::Complete);
                 assert_eq!(restored.images.len(), 1);
                 assert!(complete_png(&restored.images[0].path, 4, 4));
@@ -545,7 +536,7 @@ mod tests {
     fn image_limit_does_not_evict_previous_content() {
         let p = directory();
         let mut store = Store::new(&p).unwrap();
-        store.add(&frame(), 1, 2).unwrap();
+        store.add(&frame(), 1).unwrap();
         let mut entries = Vec::new();
         for id in 1..=MAX_IMAGES as u64 {
             let mut e = store.index.entries[0].clone();
@@ -554,7 +545,7 @@ mod tests {
         }
         store.index.entries = entries;
         store.index.next = MAX_IMAGES as u64 + 1;
-        assert!(!store.add(&frame(), 20, 21).unwrap());
+        assert!(!store.add(&frame(), 20).unwrap());
         assert_eq!(store.index.entries.len(), MAX_IMAGES);
         fs::remove_dir_all(p).unwrap();
     }
@@ -562,14 +553,14 @@ mod tests {
     fn byte_limit_counts_unindexed_files_without_evicting_images() {
         let p = directory();
         let mut store = Store::new(&p).unwrap();
-        assert!(store.add(&frame(), 1, 2).unwrap());
+        assert!(store.add(&frame(), 1).unwrap());
         fs::File::create(store.directory.join("orphan.png"))
             .unwrap()
             .set_len(MAX_BYTES)
             .unwrap();
         let mut other = frame();
         other.pixels[0] = 42;
-        assert!(!store.add(&other, 3, 4).unwrap());
+        assert!(!store.add(&other, 3).unwrap());
         assert_eq!(
             Store::load(&p).unwrap().view(Status::Complete).images.len(),
             1
@@ -594,7 +585,7 @@ mod tests {
         symlink(&target, &store.directory).unwrap();
         assert!(Store::new(&p).is_err());
         assert!(Store::load(&p).is_err());
-        assert!(store.add(&frame(), 1, 2).is_err());
+        assert!(store.add(&frame(), 1).is_err());
         assert_eq!(fs::read_dir(&target).unwrap().count(), 1);
         fs::remove_dir_all(p).unwrap();
     }
@@ -605,7 +596,7 @@ mod tests {
         use std::os::unix::fs::{PermissionsExt, symlink};
         let p = directory();
         let mut store = Store::new(&p).unwrap();
-        store.add(&frame(), 1, 2).unwrap();
+        store.add(&frame(), 1).unwrap();
         let view = store.view(Status::Complete);
         let path = &view.images[0].path;
         assert_eq!(
